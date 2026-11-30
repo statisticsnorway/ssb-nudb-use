@@ -50,6 +50,9 @@ def _indent(
 class NudbData:
     """Lazy representation of a NUDB dataset.
 
+    When baked data is enabled, initialization propagates a `FileNotFoundError`
+    if a dataset configured as baked has no eligible file.
+
     Args:
         name: Name of the dataset.
         attach_using_init: Should dataset be attached to the internal database?
@@ -57,7 +60,6 @@ class NudbData:
         **kwargs: Named arguments passed on to the dataset generator.
 
     Raises:
-        FileNotFoundError: If baked data is enabled and no eligible file exists.
         ValueError: If the dataset name isn't recognized.
     """
 
@@ -399,7 +401,8 @@ QUERY:
             NudbData: An NudbData object.
 
         Raises:
-            FileNotFoundError: If a named dataset requires baked data and no eligible file exists.
+            _BakedDatasetNotFoundError: A `FileNotFoundError` when a named dataset
+                requires baked data and no eligible file exists.
             RequestException: If a request fails while initializing a named dataset.
             ValueError: If `how` is not a supported join type.
         """
