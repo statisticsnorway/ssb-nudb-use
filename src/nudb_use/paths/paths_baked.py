@@ -1,104 +1,63 @@
+"""Discover and allocate paths for configured baked datasets."""
+
+from datetime import date
 from pathlib import Path
 
 from dapla_metadata.datasets.dapla_dataset_path_info import DaplaDatasetPathInfo
 from fagfunksjoner.paths.versions import get_latest_fileversions
+from nudb_config import settings
 
 from nudb_use.nudb_logger import logger
+from nudb_use.paths.latest import _configured_dataset_globs
+from nudb_use.paths.latest import _glob_configured_files
+from nudb_use.paths.path_utils import next_path_mkdir
 
 
+def _get_latest_path_baked_data(name: str, *, use_v0: bool) -> Path | None:
+    globs = _configured_dataset_globs(settings.datasets[name], include_internal=True)
+    matches: dict[Path, tuple[date, int, int]] = {}
+    for index, path in enumerate(_glob_configured_files(globs)):
+        info = DaplaDatasetPathInfo(path)
+        period = info.contains_data_until
+        version = info.dataset_version
+        if period is not None and version is not None:
+            matches[path] = (period, int(version), -index)
 
+    eligible = [
+        path for path, (_, version, _) in matches.items() if use_v0 or version > 0
+    ]
 
-AVAILABLE_BAKED_DATASETS: list[str] | None = None
-
-# HARD CODED VARIABLES WHICH SHOULD BE REPLACED BY THE CONFIG...
-ALL_BAKED_PATHS = [
-    Path("/buckets/shared/utd-nudb/utdanning/nudb-data/klargjorte-data/baked/"),
-    Path("/buckets/delt-utdanning/nudb-data/klargjorte-data/baked/"),
-]
-
-
-BAKED_DATASETS_WANT = ["utd_hoeyeste", "utd_foreldres_utdnivaa"]
-BAKED_PATHS = [path for path in ALL_BAKED_PATHS if path.is_dir()]
-
-
-def _add_baked_path(path: str | Path) -> None:
-    global BAKED_PATHS
-
-    if not isinstance(path, Path):
-        path = Path(path)
-
-    if not path.is_dir():
-        raise OSError(
-            f"'{path}' is not a directory!"
-        )  # OSError might not be the right choice
-
-    BAKED_PATHS.append(path)
-
-
-def _get_available_baked_datasets() -> list[str]:
-    global AVAILABLE_BAKED_DATASETS
-
-    # already initialized?
-    if AVAILABLE_BAKED_DATASETS is not None:
-        return AVAILABLE_BAKED_DATASETS
-
-    available: set[str] = set()
-    for path in BAKED_PATHS:
-        datasets = list(path.glob("*.parquet"))
-
-        for data in datasets:
-            try:
-                info = DaplaDatasetPathInfo(data)
-                if isinstance(info.dataset_short_name, str):
-                    available.add(info.dataset_short_name)
-                else:
-                    # could also just raise an error, sending us to except Expection: ...
-                    logger.warning(f"Unable to parse name of parquet file: {data}")
-            except Exception:
-                logger.warning(f"Unable to parse name of parquet file: {data}")
-
-    if not available:
-        logger.warning("There are no available baked datasets!")
-        return []
-
-    # When initializing we should also check if the results
-    # match our expectations
-    want = set(BAKED_DATASETS_WANT)
-    not_defined = list(available - want)
-    not_available = list(want - available)
-
-    if not_defined:
+    if not eligible:
+        searched = ", ".join(str(root / pattern) for root, pattern in globs)
+        reason = (
+            " Only version 0 matched and baked_data_use_v0 is disabled."
+            if matches
+            else ""
+        )
         logger.warning(
-            f"Some baked datasets in the baked directory are not defined in the config: {not_defined}"
+            f"No eligible baked file for {name}. Using the derivation instead. "
+            f"Searched: {searched or '(no configured path glob)'}.{reason}"
         )
+        return None
 
-    if not_available:
-        logger.warning(
-            f"Some baked datasets defined in the config are not available: {not_available}"
-        )
-
-    AVAILABLE_BAKED_DATASETS = list(available)
-    return AVAILABLE_BAKED_DATASETS
+    return max(get_latest_fileversions(eligible), key=matches.__getitem__)
 
 
-def _get_latest_path_baked_data(name: str) -> Path:
-    # We do implement this as a part of get_latest_shared_path,
-    # because we don't want these baked datasets to be mixed
-    # with other datasets, where we by accident end up returning
-    # a baked dataset path, for a dataset which is not a baked dataset
-    if name not in _get_available_baked_datasets():
-        raise ValueError(f"{name} is not avaiable as a baked dataset!")
+def _next_baked_path(name: str, period: date) -> Path:
+    dataset = settings.datasets.get(name)
+    if dataset is None or not dataset.baked:
+        raise ValueError(f"{name} is not configured as a baked dataset")
 
-    paths = []
-    for directory in BAKED_PATHS:
-        paths += list(
-            directory.glob(
-                f"{name}_p[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_v*[0-9].parquet"
-            )
-        )
+    globs = _configured_dataset_globs(dataset, include_internal=True)
+    for root, pattern in globs:
+        if root.is_dir():
+            filename = f"{name.replace('_', '-')}_p{period.isoformat()}_v1.parquet"
+            path = next_path_mkdir(root / Path(pattern).with_name(filename))
+            if not path.relative_to(root).match(pattern):
+                raise ValueError(f"Baked output {path} does not match {pattern}")
+            return path
 
-    if not paths:
-        raise ValueError(f"Unable to find a path for {name}!")
-
-    latest = sorted(get_latest_fileversions(paths))
-    return latest[-1]
+    expected = ", ".join(str(root / pattern) for root, pattern in globs)
+    raise FileNotFoundError(
+        f"No mounted destination for baked dataset {name}: {expected}"
+    )

@@ -11,7 +11,7 @@ def _generate_utd_foreldres_utdnivaa_view(
     utd_hoeyeste = NudbData("utd_hoeyeste")
 
     query = f"""
-        CREATE VIEW
+        CREATE OR REPLACE VIEW
             {alias} AS
         SELECT DISTINCT
             T1.snr AS snr,

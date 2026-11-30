@@ -131,6 +131,7 @@ class _NudbDatabase:
             )
 
         self._dataset_names = list(self._dataset_generators.keys())
+        self._parquet_overrides: set[str] = set()
         self._datasets: dict[str, NudbData] = {}
 
     def _reset(self) -> None:

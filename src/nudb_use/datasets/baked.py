@@ -1,26 +1,26 @@
+from pathlib import Path
+
 import duckdb as db
 
 from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
 from nudb_use.datasets.utils import _default_alias_from_name
 from nudb_use.datasets.utils import _nudb_data_select_all
-from nudb_use.paths.paths_baked import _get_latest_path_baked_data
 
 
 def _generate_baked_dataset_view(
-    name: str, alias: str, connection: db.DuckDBPyConnection
+    name: str, path: Path, alias: str, connection: db.DuckDBPyConnection
 ) -> None:
-    last_path = _get_latest_path_baked_data(name)
-
     if not alias:
         alias = _default_alias_from_name(name)
 
+    columns = _nudb_data_select_all(path, connection, exclude=("__index_level_0__",))
     query = f"""
-        CREATE VIEW
+        CREATE OR REPLACE VIEW
             {alias} AS
         SELECT
-            {_nudb_data_select_all(last_path, connection, name)}
+            {columns}
         FROM
-            {_nudb_read_parquet(last_path, alias)}
+            {_nudb_read_parquet(path, alias)}
     """
 
     connection.sql(query)

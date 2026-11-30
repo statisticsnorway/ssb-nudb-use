@@ -55,7 +55,7 @@ def _generate_utd_hoeyeste_view(
     )
 
     query = f"""
-        CREATE VIEW {alias} AS
+        CREATE OR REPLACE VIEW {alias} AS
 
         WITH T0 AS (
             SELECT
