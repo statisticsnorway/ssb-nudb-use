@@ -13,7 +13,9 @@ def _generate_baked_dataset_view(
     if not alias:
         alias = _default_alias_from_name(name)
 
-    columns = _nudb_data_select_all(path, connection, exclude=("__index_level_0__",))
+    columns = _nudb_data_select_all(
+        path, connection, name, exclude=("__index_level_0__",)
+    )
     query = f"""
         CREATE OR REPLACE VIEW
             {alias} AS

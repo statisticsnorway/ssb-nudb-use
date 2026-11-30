@@ -43,7 +43,7 @@ def _get_latest_path_baked_data(name: str, *, use_v0: bool) -> Path | None:
     return max(get_latest_fileversions(eligible), key=matches.__getitem__)
 
 
-def _next_baked_path(name: str, period: date) -> Path:
+def _next_baked_path(name: str, period: date, *, v0: bool = False) -> Path:
     dataset = settings.datasets.get(name)
     if dataset is None or not dataset.baked:
         raise ValueError(f"{name} is not configured as a baked dataset")
@@ -51,10 +51,14 @@ def _next_baked_path(name: str, period: date) -> Path:
     globs = _configured_dataset_globs(dataset, include_internal=True)
     for root, pattern in globs:
         if root.is_dir():
-            filename = f"{name.replace('_', '-')}_p{period.isoformat()}_v1.parquet"
-            path = next_path_mkdir(root / Path(pattern).with_name(filename))
+            filename = f"{name.replace('_', '-')}_p{period.isoformat()}_v0.parquet"
+            path = root / Path(pattern).with_name(filename)
+            if not v0:
+                path = next_path_mkdir(path)
             if not path.relative_to(root).match(pattern):
                 raise ValueError(f"Baked output {path} does not match {pattern}")
+            if v0:
+                path.parent.mkdir(parents=True, exist_ok=True)
             return path
 
     expected = ", ".join(str(root / pattern) for root, pattern in globs)

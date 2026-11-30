@@ -9,12 +9,17 @@ from typing import cast
 import duckdb as db
 import pandas as pd
 from nudb_config import settings
+from requests.exceptions import RequestException
 
 from nudb_use.datasets.baked import _generate_baked_dataset_view
 from nudb_use.datasets.nudb_database import STRING_DTYPE
 from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
 from nudb_use.datasets.utils import _default_alias_from_name
+from nudb_use.datasets.utils import _nudb_data_select_all
+from nudb_use.metadata.nudb_config.datadoc_from_config import (
+    initial_datadoc_from_nudb_config,
+)
 from nudb_use.nudb_logger import LoggerStack
 from nudb_use.nudb_logger import logger
 from nudb_use.paths.paths_baked import _get_latest_path_baked_data
@@ -155,7 +160,7 @@ QUERY:
         force: bool = False,
         **kwargs: Any,
     ) -> "NudbData":
-        """Create NudbData object from a path of a parquet file."""
+        """Create NudbData from parquet, adding its name to dataset provenance."""
         if isinstance(path, str):
             path = Path(path)
         elif not isinstance(path, Path):
@@ -191,7 +196,9 @@ QUERY:
             query = f"""
             CREATE OR REPLACE VIEW
                 {alias} AS
-            SELECT * FROM
+            SELECT
+                {_nudb_data_select_all(path, connection, dataset=name)}
+            FROM
                 {_nudb_read_parquet(path, alias)}
             """
 
@@ -390,6 +397,7 @@ QUERY:
             NudbData: An NudbData object.
 
         Raises:
+            RequestException: If a request fails while initializing a named dataset.
             ValueError: If `how` is not a supported join type.
         """
         if isinstance(data, str):
@@ -404,6 +412,9 @@ QUERY:
                 expr = _indent(nudb_data.alias)
                 _as = nudb_data._as
 
+            except RequestException:
+                # A failed KLASS request is not a raw SQL expression.
+                raise
             except Exception:
                 logger.debug("Using raw string...")
                 expr = _indent(data)
@@ -574,11 +585,18 @@ QUERY:
         else:
             return None
 
-    def _bake(self) -> None:
+    def _bake(self, v0: bool = False, copy_metadata: bool = False) -> None:
         """Bake NUDB dataset. For team members only!"""
-        path = _next_baked_path(self.name, datetime.date.today())
+        if copy_metadata:
+            raise NotImplementedError("copy_metadata argument is not implemented yet!")
 
+        path = _next_baked_path(self.name, datetime.date.today(), v0=v0)
+        logger.info(f"Writing baked data to {path}")
         self.sql().write_parquet(str(path), use_tmp_file=True)
+
+        logger.info("Writing metadata from config")
+        meta = initial_datadoc_from_nudb_config(path)
+        meta.write_metadata_document()
 
 
 def _current_baked_options(name: str) -> tuple[bool, bool] | None:

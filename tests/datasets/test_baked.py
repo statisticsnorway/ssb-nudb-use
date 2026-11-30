@@ -11,6 +11,7 @@ from nudb_use.datasets import reset_nudb_database
 from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.nudb_logger import logger
 from nudb_use.paths import latest
+from nudb_use.paths.path_utils import metadatapath_from_path
 
 
 @pytest.fixture
@@ -49,7 +50,8 @@ def test_baked_source_changes_with_options(baked_mounts, monkeypatch):
 
     def derive(alias, connection):
         connection.execute(
-            f"CREATE OR REPLACE VIEW {alias} AS SELECT -1::BIGINT AS value"
+            f"CREATE OR REPLACE VIEW {alias} AS "
+            f"SELECT -1::BIGINT AS value, 'derived>{name}' AS nudb_dataset_id"
         )
 
     monkeypatch.setitem(nudb_database._dataset_generators, name, derive)
@@ -77,7 +79,9 @@ def test_baked_source_changes_with_options(baked_mounts, monkeypatch):
     assert not derived.is_baked
     assert derived.input_paths is None
     assert derived.df()["value"].tolist() == [-1]
-    assert connection.sql("SELECT * FROM dependent").fetchall() == [(-1,)]
+    assert connection.sql("SELECT * FROM dependent").fetchall() == [
+        (-1, f"derived>{name}")
+    ]
 
     monkeypatch.setattr(settings.options, "baked_data_use_v0", False)
     monkeypatch.setattr(settings.options, "baked_data_use", True)
@@ -105,12 +109,17 @@ def test_baked_writer_and_fallback(baked_mounts, monkeypatch, name):
     assert str(internal / "klargjorte-data" / "bakt" / f"{stem}_p") in message
     assert str(external / "klargjorte-data" / "bakt" / f"{stem}_p") in message
 
+    derived._bake(v0=True)
+    draft = internal / "klargjorte-data" / "bakt" / f"{stem}_p{date.today()}_v0.parquet"
+    assert draft.is_file()
+    assert metadatapath_from_path(draft).is_file()
     derived._bake()
     derived._bake()
     expected = (
         internal / "klargjorte-data" / "bakt" / f"{stem}_p{date.today()}_v2.parquet"
     )
     assert expected.is_file()
+    assert metadatapath_from_path(expected).is_file()
     assert not NudbData(name).is_baked
 
     reset_nudb_database()
