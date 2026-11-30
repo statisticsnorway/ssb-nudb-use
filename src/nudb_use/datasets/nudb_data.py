@@ -22,6 +22,7 @@ from nudb_use.metadata.nudb_config.datadoc_from_config import (
 )
 from nudb_use.nudb_logger import LoggerStack
 from nudb_use.nudb_logger import logger
+from nudb_use.paths.paths_baked import _BakedDatasetNotFoundError
 from nudb_use.paths.paths_baked import _get_latest_path_baked_data
 from nudb_use.paths.paths_baked import _next_baked_path
 
@@ -56,6 +57,7 @@ class NudbData:
         **kwargs: Named arguments passed on to the dataset generator.
 
     Raises:
+        FileNotFoundError: If baked data is enabled and no eligible file exists.
         ValueError: If the dataset name isn't recognized.
     """
 
@@ -397,6 +399,7 @@ QUERY:
             NudbData: An NudbData object.
 
         Raises:
+            FileNotFoundError: If a named dataset requires baked data and no eligible file exists.
             RequestException: If a request fails while initializing a named dataset.
             ValueError: If `how` is not a supported join type.
         """
@@ -412,8 +415,7 @@ QUERY:
                 expr = _indent(nudb_data.alias)
                 _as = nudb_data._as
 
-            except RequestException:
-                # A failed KLASS request is not a raw SQL expression.
+            except (_BakedDatasetNotFoundError, RequestException):
                 raise
             except Exception:
                 logger.debug("Using raw string...")

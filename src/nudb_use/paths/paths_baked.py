@@ -7,13 +7,16 @@ from dapla_metadata.datasets.dapla_dataset_path_info import DaplaDatasetPathInfo
 from fagfunksjoner.paths.versions import get_latest_fileversions
 from nudb_config import settings
 
-from nudb_use.nudb_logger import logger
 from nudb_use.paths.latest import _configured_dataset_globs
 from nudb_use.paths.latest import _glob_configured_files
 from nudb_use.paths.path_utils import next_path_mkdir
 
 
-def _get_latest_path_baked_data(name: str, *, use_v0: bool) -> Path | None:
+class _BakedDatasetNotFoundError(FileNotFoundError):
+    """No eligible baked Parquet file exists for a configured dataset."""
+
+
+def _get_latest_path_baked_data(name: str, *, use_v0: bool) -> Path:
     globs = _configured_dataset_globs(settings.datasets[name], include_internal=True)
     matches: dict[Path, tuple[date, int, int]] = {}
     for index, path in enumerate(_glob_configured_files(globs)):
@@ -31,14 +34,15 @@ def _get_latest_path_baked_data(name: str, *, use_v0: bool) -> Path | None:
         searched = ", ".join(str(root / pattern) for root, pattern in globs)
         reason = (
             " Only version 0 matched and baked_data_use_v0 is disabled."
+            " Set baked_data_use_v0=True to allow it."
             if matches
             else ""
         )
-        logger.warning(
-            f"No eligible baked file for {name}. Using the derivation instead. "
-            f"Searched: {searched or '(no configured path glob)'}.{reason}"
+        raise _BakedDatasetNotFoundError(
+            f"No eligible baked file for {name}. "
+            f"Searched {searched or '(no configured path glob)'}.{reason} "
+            "Set baked_data_use=False to use the derivation."
         )
-        return None
 
     return max(get_latest_fileversions(eligible), key=matches.__getitem__)
 

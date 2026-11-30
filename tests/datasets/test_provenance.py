@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import duckdb as db
 import pandas as pd
 import pytest
+from nudb_config import settings
 
 from nudb_use.datasets import NudbData
 from nudb_use.datasets import bof
@@ -16,6 +17,7 @@ from nudb_use.variables import derive
 @pytest.fixture
 def database(monkeypatch: pytest.MonkeyPatch) -> _NudbDatabase:
     database = _NudbDatabase()
+    monkeypatch.setattr(settings.options, "baked_data_use", False)
     monkeypatch.setattr(database_module, "nudb_database", database)
     monkeypatch.setattr("nudb_use.datasets.nudb_data.nudb_database", database)
     monkeypatch.setattr(
