@@ -10,8 +10,8 @@ import duckdb as db
 import pandas as pd
 from fagfunksjoner.paths.versions import next_version_path
 
+from nudb_config import settings
 from nudb_use.datasets.baked import _generate_baked_dataset_view
-from nudb_use.datasets.baked import _use_baked_datasets
 from nudb_use.datasets.nudb_database import STRING_DTYPE
 from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
@@ -86,7 +86,7 @@ class NudbData:
             self.exists: bool = False
             self.is_view: bool = False
 
-            if _use_baked_datasets() and name in _get_available_baked_datasets():
+            if settings.options.baked_data_use and name in _get_available_baked_datasets():
                 logger.debug("Using baked version of dataset...")
                 self.generator: Callable[..., None] = partial(
                     _generate_baked_dataset_view, name, *args, **kwargs
