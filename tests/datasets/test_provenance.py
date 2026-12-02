@@ -64,8 +64,11 @@ def test_hoeyeste_retains_provenance_of_selected_event(database: _NudbDatabase) 
 
     highest = NudbData("utd_hoeyeste").df()
     assert highest["utd_hendelse_id"].tolist() == [2]
+    assert highest["utd_foerste_aar"].tolist() == ["2010"]
     assert highest["nudb_dataset_id"].tolist() == ["winning_source>utd_hoeyeste"]
-    assert NudbData("utd_hoeyeste_last").df()["nudb_dataset_id"].tolist() == [
+    latest = NudbData("utd_hoeyeste_last").df()
+    assert latest["last_utd_hoeyeste_aar"].tolist() == ["2010"]
+    assert latest["nudb_dataset_id"].tolist() == [
         "winning_source>utd_hoeyeste>utd_hoeyeste_last"
     ]
 
@@ -143,12 +146,12 @@ def test_school_year_cutoff_applies_to_both_education_derivations(
     highest = NudbData("utd_hoeyeste").df()
     if cutoff is None:
         assert sorted(highest["utd_hendelse_id"]) == [1, 2, 3]
-        assert parental["pers_aar_16"].tolist() == [2027]
+        assert parental["pers_aar_16"].tolist() == ["2027"]
         assert parental["utd_hoeyeste_mor_nus2000"].notna().all()
     elif cutoff == "2025":
         assert highest["utd_hendelse_id"].tolist() == [1]
-        assert highest["utd_hoeyeste_aar"].tolist() == [2026]
-        assert parental["pers_aar_16"].tolist() == [2026]
+        assert highest["utd_hoeyeste_aar"].tolist() == ["2026"]
+        assert parental["pers_aar_16"].tolist() == ["2026"]
         assert parental["utd_hoeyeste_far_nus2000"].tolist() == ["411101"]
         assert parental["utd_hoeyeste_mor_nus2000"].isna().all()
     else:
@@ -279,9 +282,10 @@ def test_age_view_preserves_population_source(database: _NudbDatabase) -> None:
             }
         ),
     )
-    assert NudbData("_snr2alder16").df()["nudb_dataset_id"].tolist() == [
-        "population_source>_snr2alder16"
-    ]
+    result = NudbData("_snr2alder16").df()
+    assert result["nudb_dataset_id"].tolist() == ["population_source>_snr2alder16"]
+    assert result["pers_foedselsaar"].tolist() == ["1990"]
+    assert result["pers_foedselsdato"].dtype == "datetime64[s]"
 
 
 def test_bu_igang_starts_fresh_provenance(database: _NudbDatabase) -> None:
@@ -313,7 +317,7 @@ def test_bu_igang_starts_fresh_provenance(database: _NudbDatabase) -> None:
             {
                 "snr": ["1000001"],
                 "utd_hoeyeste_nus2000": ["411101"],
-                "utd_hoeyeste_aar": [2010],
+                "utd_hoeyeste_aar": ["2010"],
             }
         ),
     )

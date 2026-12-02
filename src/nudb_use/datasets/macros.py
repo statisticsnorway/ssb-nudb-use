@@ -277,7 +277,8 @@ _DUCKDB_MACROS = f"""
     /* in which a person got their first BU/UTD_HOEYESTE record. When deriving SOSBAK/UTD_FORELDRES_UTDNIVAA         */
     /* We keep the first valid BU record of the parent, if there are no records before the child has turned 16       */
     /* We achieve this by VJUSTING the first record, to the first possible value of utd_hoeyeste_aar (VENSTRESENSUR) */
-    CASE WHEN utd_hoeyeste_aar <= utd_foerste_aar THEN {VENSTRESENSUR} ELSE utd_hoeyeste_aar END;
+    CASE WHEN CAST(utd_hoeyeste_aar AS INTEGER) <= CAST(utd_foerste_aar AS INTEGER)
+         THEN {VENSTRESENSUR} ELSE CAST(utd_hoeyeste_aar AS INTEGER) END;
 
 
 {_MACRO} BOOL2DUMMY(x) AS

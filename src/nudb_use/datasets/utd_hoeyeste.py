@@ -14,12 +14,16 @@ def _generate_utd_hoeyeste_last_view(
     query = f"""
     CREATE VIEW {alias} AS
     SELECT
-        * EXCLUDE (nudb_dataset_id),
+        * EXCLUDE (nudb_dataset_id) REPLACE (
+            CAST(CAST(utd_foerste_aar AS INTEGER) AS VARCHAR) AS utd_foerste_aar,
+            CAST(CAST(utd_hoeyeste_aar AS INTEGER) AS VARCHAR) AS utd_hoeyeste_aar,
+            CAST(last_utd_hoeyeste_aar AS VARCHAR) AS last_utd_hoeyeste_aar
+        ),
         nudb_dataset_id || '>utd_hoeyeste_last' AS nudb_dataset_id
     FROM (
         SELECT
             *,
-            MAX(utd_hoeyeste_aar) OVER (PARTITION BY SNR) AS last_utd_hoeyeste_aar
+            MAX(CAST(utd_hoeyeste_aar AS INTEGER)) OVER (PARTITION BY SNR) AS last_utd_hoeyeste_aar
         FROM
             {utd_hoyeste_view.alias}
         WHERE
@@ -27,7 +31,7 @@ def _generate_utd_hoeyeste_last_view(
     )
 
     WHERE
-        last_utd_hoeyeste_aar = utd_hoeyeste_aar;
+        last_utd_hoeyeste_aar = CAST(utd_hoeyeste_aar AS INTEGER);
     """
     connection.execute(query)
 
@@ -103,10 +107,10 @@ def _generate_utd_hoeyeste_view(
             utd_studieland,
 
             /* First year we a have registered value. Relevant for utd_foreldres_utdnivaa_16aar */
-            MIN(utd_hoeyeste_aar) OVER (PARTITION BY snr) AS utd_foerste_aar,
+            CAST(MIN(utd_hoeyeste_aar) OVER (PARTITION BY snr) AS VARCHAR) AS utd_foerste_aar,
 
             utd_hoeyeste_dato,
-            utd_hoeyeste_aar,
+            CAST(utd_hoeyeste_aar AS VARCHAR) AS utd_hoeyeste_aar,
             utd_hoeyeste_rangering,
             utd_hendelse_id,
             nudb_dataset_id || '>utd_hoeyeste' AS nudb_dataset_id,

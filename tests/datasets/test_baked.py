@@ -145,3 +145,49 @@ def test_baked_writer_and_required_source(
     assert baked.is_baked
     assert baked.input_paths == [expected]
     assert baked.df()["value"].tolist() == [42]
+
+
+def test_baked_writer_enforces_configured_and_preferred_dtypes(
+    baked_mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    internal, _ = baked_mounts
+    monkeypatch.setattr(settings.options, "baked_data_use", False)
+
+    def derive(alias: str, connection: db.DuckDBPyConnection) -> None:
+        connection.execute(f"""
+            CREATE VIEW {alias} AS
+            SELECT
+                2025.0::DOUBLE AS utd_foerste_aar,
+                2026::INTEGER AS utd_hoeyeste_aar,
+                DATE '2000-10-01' AS pers_foedselsdato,
+                18446744073709551615::UBIGINT AS utd_hendelse_id,
+                '08' AS utd_klassetrinn,
+                'example' AS label,
+                1.5::DOUBLE AS score,
+                true AS flag
+            UNION ALL SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+        """)
+
+    monkeypatch.setitem(nudb_database._dataset_generators, "utd_hoeyeste", derive)
+    highest = NudbData("utd_hoeyeste")
+    highest._bake()
+    highest.where("FALSE")._bake()
+
+    directory = internal / "klargjorte-data" / "bakt"
+    full = pd.read_parquet(directory / f"utd-hoeyeste_p{date.today()}_v1.parquet")
+    empty = pd.read_parquet(directory / f"utd-hoeyeste_p{date.today()}_v2.parquet")
+    assert empty.empty
+    assert empty.dtypes.equals(full.dtypes)
+    assert full.loc[1].isna().all()
+    for column in ("utd_foerste_aar", "utd_hoeyeste_aar", "label"):
+        assert full[column].dtype == pd.StringDtype(storage="pyarrow")
+    assert full.at[0, "utd_foerste_aar"] == "2025"
+    assert full.at[0, "utd_hoeyeste_aar"] == "2026"
+    assert full["pers_foedselsdato"].dtype.kind == "M"
+    assert full.at[0, "pers_foedselsdato"] == pd.Timestamp("2000-10-01")
+    assert full["utd_hendelse_id"].dtype == "UInt64"
+    assert full.at[0, "utd_hendelse_id"] == 2**64 - 1
+    assert full["utd_klassetrinn"].dtype == "Int64"
+    assert full.at[0, "utd_klassetrinn"] == 8
+    assert full["score"].dtype == "Float64"
+    assert full["flag"].dtype == "bool[pyarrow]"

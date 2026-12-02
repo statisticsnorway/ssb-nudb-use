@@ -12,6 +12,7 @@ from nudb_config import settings
 from requests.exceptions import RequestException
 
 from nudb_use.datasets.baked import _generate_baked_dataset_view
+from nudb_use.datasets.baked import _write_baked_parquet
 from nudb_use.datasets.nudb_database import STRING_DTYPE
 from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
@@ -625,7 +626,7 @@ QUERY:
 
         path = _next_baked_path(self.name, datetime.date.today(), v0=v0)
         logger.info(f"Writing baked data to {path}")
-        self.sql().write_parquet(str(path), use_tmp_file=True)
+        _write_baked_parquet(self.sql(), path, self.name)
 
         logger.info("Writing metadata from config")
         meta = initial_datadoc_from_nudb_config(path)

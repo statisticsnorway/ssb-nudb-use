@@ -86,16 +86,16 @@ def _generate_bu_igang_table(
                     SELECT
                         snr,
                         utd_hoeyeste_nus2000,
-                        utd_hoeyeste_aar,
-                        MAX(utd_hoeyeste_aar) OVER (PARTITION BY SNR) AS last_utd_hoeyeste_aar
+                        CAST(utd_hoeyeste_aar AS INTEGER) AS education_year,
+                        MAX(CAST(utd_hoeyeste_aar AS INTEGER)) OVER (PARTITION BY SNR) AS last_education_year
                     FROM
                         {utd_hoeyeste.alias}
                     WHERE
                         LENGTH(snr) = 7 AND
-                        utd_hoeyeste_aar <= {year}
+                        CAST(utd_hoeyeste_aar AS INTEGER) <= {year}
                 )
                 WHERE
-                    last_utd_hoeyeste_aar = utd_hoeyeste_aar;
+                    last_education_year = education_year;
           """).df()
 
             bu_igang = bu_igang.merge(
