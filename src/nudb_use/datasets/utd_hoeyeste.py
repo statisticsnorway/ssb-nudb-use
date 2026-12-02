@@ -39,19 +39,11 @@ def _generate_utd_hoeyeste_last_view(
 def _generate_utd_hoeyeste_view(
     alias: str,
     connection: db.DuckDBPyConnection,
-    *,
-    max_utd_skoleaar_start: int | None = None,
 ) -> None:
     from nudb_use.datasets import NudbData  # Avoids circular import
 
     eksamen_avslutta_hoeyeste = NudbData("eksamen_avslutta_hoeyeste")
-    school_year_filter = ""
-    if max_utd_skoleaar_start is not None:
-        school_year_filter = f"WHERE COALESCE(TRY_CAST(utd_skoleaar_start AS INTEGER) <= {max_utd_skoleaar_start}, TRUE)"
-    logger.info(
-        "Deriving `utd_hoeyeste` with max_utd_skoleaar_start=%s.",
-        max_utd_skoleaar_start,
-    )
+    logger.info("Deriving `utd_hoeyeste` as view.")
 
     query = f"""
         CREATE OR REPLACE VIEW {alias} AS
@@ -81,7 +73,6 @@ def _generate_utd_hoeyeste_view(
                 nudb_dataset_id
             FROM
                 {eksamen_avslutta_hoeyeste.alias}
-            {school_year_filter}
         ),
 
         T1 AS (

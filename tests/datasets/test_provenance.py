@@ -73,9 +73,8 @@ def test_hoeyeste_retains_provenance_of_selected_event(database: _NudbDatabase) 
     ]
 
 
-@pytest.mark.parametrize("cutoff", [None, "2025", 2024])
-def test_school_year_cutoff_applies_to_both_education_derivations(
-    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch, cutoff: str | int | None
+def test_parental_education_uses_completion_and_exam_records(
+    database: _NudbDatabase,
 ) -> None:
     _input(
         database,
@@ -133,31 +132,13 @@ def test_school_year_cutoff_applies_to_both_education_derivations(
         ),
     )
 
-    baseline = NudbData("utd_hoeyeste")
-    assert sorted(baseline.df()["utd_hendelse_id"]) == [1, 2, 3]
-
-    if cutoff is not None:
-        monkeypatch.setattr(settings.options, "baked_data_use", True)
-        limited = NudbData("utd_hoeyeste", max_utd_skoleaar_start=cutoff)
-        assert limited.alias == baseline.alias
-        assert not limited.is_baked
+    highest = NudbData("utd_hoeyeste").df()
+    assert sorted(highest["utd_hendelse_id"]) == [1, 2, 3]
 
     parental = NudbData("utd_foreldres_utdnivaa").df()
-    highest = NudbData("utd_hoeyeste").df()
-    if cutoff is None:
-        assert sorted(highest["utd_hendelse_id"]) == [1, 2, 3]
-        assert parental["pers_aar_16"].tolist() == ["2027"]
-        assert parental["utd_hoeyeste_mor_nus2000"].notna().all()
-    elif cutoff == "2025":
-        assert highest["utd_hendelse_id"].tolist() == [1]
-        assert highest["utd_hoeyeste_aar"].tolist() == ["2026"]
-        assert parental["pers_aar_16"].tolist() == ["2026"]
-        assert parental["utd_hoeyeste_far_nus2000"].tolist() == ["411101"]
-        assert parental["utd_hoeyeste_mor_nus2000"].isna().all()
-    else:
-        assert highest.empty
-        assert parental["pers_aar_16"].isna().all()
-        assert parental["utd_foreldres_utdnivaa_16aar_nus2000"].isna().all()
+    assert parental["pers_aar_16"].tolist() == ["2027"]
+    assert parental["utd_hoeyeste_far_nus2000"].notna().all()
+    assert parental["utd_hoeyeste_mor_nus2000"].notna().all()
 
 
 @pytest.mark.parametrize(
