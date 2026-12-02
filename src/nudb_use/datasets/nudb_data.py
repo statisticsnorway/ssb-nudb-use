@@ -1,4 +1,5 @@
 import copy
+import datetime
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -7,15 +8,24 @@ from typing import cast
 
 import duckdb as db
 import pandas as pd
+from nudb_config import settings
 from requests.exceptions import RequestException
 
+from nudb_use.datasets.baked import _generate_baked_dataset_view
+from nudb_use.datasets.baked import _write_baked_parquet
 from nudb_use.datasets.nudb_database import STRING_DTYPE
 from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
 from nudb_use.datasets.utils import _default_alias_from_name
 from nudb_use.datasets.utils import _nudb_data_select_all
+from nudb_use.metadata.nudb_config.datadoc_from_config import (
+    initial_datadoc_from_nudb_config,
+)
 from nudb_use.nudb_logger import LoggerStack
 from nudb_use.nudb_logger import logger
+from nudb_use.paths.paths_baked import _BakedDatasetNotFoundError
+from nudb_use.paths.paths_baked import _get_latest_path_baked_data
+from nudb_use.paths.paths_baked import _next_baked_path
 
 JOIN_TYPES = {"left", "right", "inner", "cross", "full", "outer", "self"}
 
@@ -41,6 +51,9 @@ def _indent(
 class NudbData:
     """Lazy representation of a NUDB dataset.
 
+    When baked data is enabled, initialization propagates a `FileNotFoundError`
+    if a dataset configured as baked has no eligible file.
+
     Args:
         name: Name of the dataset.
         attach_using_init: Should dataset be attached to the internal database?
@@ -51,18 +64,16 @@ class NudbData:
         ValueError: If the dataset name isn't recognized.
     """
 
+    _baked_options: tuple[bool, bool] | None
+    _baked_path: Path | None
+
     def __init__(
         self, name: str, attach_using_init: bool = True, *args: Any, **kwargs: Any
     ) -> None:
         with LoggerStack(f"Getting NUDB dataset ({name.upper()})"):
             name = name.lower()
 
-            if name in nudb_database._datasets.keys():
-                logger.info("Dataset is already initialized!")
-                self._copy_attributes_from_existing(nudb_database._datasets[name])
-                return None
-
-            elif name not in nudb_database._dataset_generators.keys():
+            if name not in nudb_database._dataset_generators:
                 available = ",\n\t".join(
                     sorted(
                         dataset
@@ -74,17 +85,42 @@ class NudbData:
                     f"Unrecognized NUDB dataset ({name})!\nAvailable datasets:\n\t{available}"
                 )
 
+            existing = nudb_database._datasets.get(name)
+            baked_options = _current_baked_options(name)
+            if existing is not None and existing._baked_options == baked_options:
+                logger.info("Dataset is already initialized!")
+                self._copy_attributes_from_existing(existing)
+                return
+
+            self._baked_options = baked_options
+            self._baked_path = (
+                _get_latest_path_baked_data(name, use_v0=baked_options[1])
+                if baked_options is not None and baked_options[0]
+                else None
+            )
+            if existing is not None and existing._baked_path == self._baked_path:
+                existing._baked_options = baked_options
+                self._copy_attributes_from_existing(existing)
+                return
+
             self.name: str = name
-            if "alias" in kwargs:
-                self.alias: str = kwargs["alias"]
-            else:
-                self.alias = _default_alias_from_name(name)
+            alias = kwargs.pop("alias", _default_alias_from_name(name))
+            self.alias: str = existing.alias if existing is not None else alias
             self.exists: bool = False
             self.is_view: bool = False
 
-            self.generator: Callable[..., None] = partial(
-                nudb_database._dataset_generators[name], *args, **kwargs
-            )
+            if self._baked_path is not None:
+                logger.debug("Using baked version of dataset...")
+                self.generator: Callable[..., None] = partial(
+                    _generate_baked_dataset_view, name, self._baked_path
+                )
+                self.is_baked = True
+
+            else:
+                self.generator = partial(
+                    nudb_database._dataset_generators[name], *args, **kwargs
+                )
+                self.is_baked = False
 
             self._select = "*"
             self._where = ""
@@ -111,6 +147,7 @@ NUDB DATASET:
     alias:    {self.alias}
     exists:   {self.exists}
     is_view:  {self.is_view}
+    is_baked: {self.is_baked}
 
 QUERY:
     {_indent(query, indent_first = False)};
@@ -174,12 +211,21 @@ QUERY:
 
         logger.debug("Attaching generator...")
         nudb_database._dataset_generators[name] = generator
+        nudb_database._parquet_overrides.add(name)
         nudb_database._dataset_names = list(nudb_database._dataset_generators.keys())
 
         return cls(name=name, alias=alias, **kwargs)
 
     def _attach(self) -> None:
-        self.generator(alias=self.alias, connection=nudb_database.get_connection())
+        paths = nudb_database._dataset_paths
+        previous_paths = paths.pop(self.alias, None)
+        try:
+            self.generator(alias=self.alias, connection=nudb_database.get_connection())
+        except Exception:
+            paths.pop(self.alias, None)
+            if previous_paths is not None:
+                paths[self.alias] = previous_paths
+            raise
         self.is_view = _is_view(self.alias)
         self.exists = _is_in_database(self.alias)
 
@@ -219,6 +265,9 @@ QUERY:
         self._using = other._using
         self._as = other._as
         self._on = other._on
+        self.is_baked = other.is_baked
+        self._baked_options = other._baked_options
+        self._baked_path = other._baked_path
 
     def _check_query_validity(self) -> None:
         if self._join and not self._using and not self._on:
@@ -353,6 +402,8 @@ QUERY:
             NudbData: An NudbData object.
 
         Raises:
+            _BakedDatasetNotFoundError: A `FileNotFoundError` when a named dataset
+                requires baked data and no eligible file exists.
             RequestException: If a request fails while initializing a named dataset.
             ValueError: If `how` is not a supported join type.
         """
@@ -368,8 +419,7 @@ QUERY:
                 expr = _indent(nudb_data.alias)
                 _as = nudb_data._as
 
-            except RequestException:
-                # A failed KLASS request is not a raw SQL expression.
+            except (_BakedDatasetNotFoundError, RequestException):
                 raise
             except Exception:
                 logger.debug("Using raw string...")
@@ -540,6 +590,26 @@ QUERY:
             return nudb_database._dataset_paths[self.alias]
         else:
             return None
+
+    def _bake(self, v0: bool = False, copy_metadata: bool = False) -> None:
+        """Bake NUDB dataset. For team members only!"""
+        if copy_metadata:
+            raise NotImplementedError("copy_metadata argument is not implemented yet!")
+
+        path = _next_baked_path(self.name, datetime.date.today(), v0=v0)
+        logger.info(f"Writing baked data to {path}")
+        _write_baked_parquet(self.sql(), path, self.name)
+
+        logger.info("Writing metadata from config")
+        meta = initial_datadoc_from_nudb_config(path)
+        meta.write_metadata_document()
+
+
+def _current_baked_options(name: str) -> tuple[bool, bool] | None:
+    dataset = settings.datasets.get(name)
+    if dataset is None or not dataset.baked or name in nudb_database._parquet_overrides:
+        return None
+    return settings.options.baked_data_use, settings.options.baked_data_use_v0
 
 
 def _is_view(alias: str) -> bool:

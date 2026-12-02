@@ -92,7 +92,7 @@ def utd_hoeyeste_nus2000(df: pd.DataFrame, year_col: str | None = None) -> pd.Se
             {utd_hoeyeste.alias} AS T2
         ON
             T1.snr = T2.snr AND
-            T2.{year_col_right} <= T1.{year_col_right};
+            CAST(T2.{year_col_right} AS INTEGER) <= T1.{year_col_right};
     """).df()
 
     result = df.merge(

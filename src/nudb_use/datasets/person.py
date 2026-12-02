@@ -136,25 +136,31 @@ def _generate_snr2alder16_view(alias: str, connection: db.DuckDBPyConnection) ->
     utd_hoeyeste = NudbData("utd_hoeyeste")
     freg = NudbData("freg_situttak")
 
-    last_year = int(
-        utd_hoeyeste.select("MAX(utd_hoeyeste_aar) AS last_year").df()["last_year"][0]
+    max_year = (
+        utd_hoeyeste.select("MAX(CAST(utd_hoeyeste_aar AS INTEGER))")
+        .sql()
+        .fetchall()[0][0]
     )
+    last_year = "NULL" if max_year is None else str(int(max_year))
 
     query = f"""
         CREATE VIEW
             {alias} AS
         SELECT DISTINCT
             snr,
-            foedselsdato AS pers_foedselsdato,
-            EXTRACT(YEAR FROM foedselsdato) AS pers_foedselsaar,
-            CASE
-                WHEN pers_foedselsaar + 16 >  {last_year}  THEN {last_year}
-                WHEN pers_foedselsaar + 16 <  {VSENSUR_P1} THEN {VSENSUR_P1} /* Venstrejustering */
-                WHEN pers_foedselsaar + 16 <= {last_year}  THEN pers_foedselsaar + 16
-            END AS pers_aar_16,
+            CAST(foedselsdato AS TIMESTAMP_S) AS pers_foedselsdato,
+            CAST(birth_year AS VARCHAR) AS pers_foedselsaar,
+            CAST(CASE
+                WHEN {last_year} IS NULL THEN NULL
+                WHEN birth_year + 16 >  {last_year}  THEN {last_year}
+                WHEN birth_year + 16 <  {VSENSUR_P1} THEN {VSENSUR_P1} /* Venstrejustering */
+                WHEN birth_year + 16 <= {last_year}  THEN birth_year + 16
+            END AS VARCHAR) AS pers_aar_16,
             nudb_dataset_id || '>_snr2alder16' AS nudb_dataset_id
         FROM
-            {freg.alias};
+            (SELECT snr, foedselsdato, nudb_dataset_id,
+                    EXTRACT(YEAR FROM foedselsdato) AS birth_year
+             FROM {freg.alias});
     """
 
     connection.sql(query)

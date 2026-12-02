@@ -11,7 +11,7 @@ def _generate_utd_foreldres_utdnivaa_view(
     utd_hoeyeste = NudbData("utd_hoeyeste")
 
     query = f"""
-        CREATE VIEW
+        CREATE OR REPLACE VIEW
             {alias} AS
         SELECT DISTINCT
             T1.snr AS snr,
@@ -54,13 +54,13 @@ def _generate_utd_foreldres_utdnivaa_view(
             {utd_hoeyeste.alias} AS T3
         ON
             T1.far_snr = T3.snr AND
-            VJUST_UTD_HOEYESTE_AAR(T3.utd_hoeyeste_aar, T3.utd_foerste_aar) <= T2.pers_aar_16
+            VJUST_UTD_HOEYESTE_AAR(T3.utd_hoeyeste_aar, T3.utd_foerste_aar) <= CAST(T2.pers_aar_16 AS INTEGER)
 
         ASOF LEFT JOIN
             {utd_hoeyeste.alias} AS T4
         ON
             T1.mor_snr = T4.snr AND
-            VJUST_UTD_HOEYESTE_AAR(T4.utd_hoeyeste_aar, T4.utd_foerste_aar) <= T2.pers_aar_16
+            VJUST_UTD_HOEYESTE_AAR(T4.utd_hoeyeste_aar, T4.utd_foerste_aar) <= CAST(T2.pers_aar_16 AS INTEGER)
     """
 
     connection.sql(query)
