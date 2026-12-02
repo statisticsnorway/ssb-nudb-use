@@ -90,18 +90,7 @@ class NudbData:
                 )
 
             existing = nudb_database._datasets.get(name)
-            max_year = (
-                existing._max_utd_skoleaar_start if existing is not None else None
-            )
-            if "max_utd_skoleaar_start" in kwargs:
-                if name != "utd_hoeyeste" or name in nudb_database._parquet_overrides:
-                    raise ValueError(
-                        "max_utd_skoleaar_start requires deriving utd_hoeyeste."
-                    )
-                max_year = _parse_max_utd_skoleaar_start(
-                    kwargs.pop("max_utd_skoleaar_start")
-                )
-
+            max_year = _resolve_max_utd_skoleaar_start(name, existing, kwargs)
             baked_options = _current_baked_options(name, max_year)
             if (
                 existing is not None
@@ -633,7 +622,15 @@ QUERY:
         meta.write_metadata_document()
 
 
-def _parse_max_utd_skoleaar_start(year: Any) -> int | None:
+def _resolve_max_utd_skoleaar_start(
+    name: str, existing: NudbData | None, kwargs: dict[str, Any]
+) -> int | None:
+    if "max_utd_skoleaar_start" not in kwargs:
+        return existing._max_utd_skoleaar_start if existing is not None else None
+    if name != "utd_hoeyeste" or name in nudb_database._parquet_overrides:
+        raise ValueError("max_utd_skoleaar_start requires deriving utd_hoeyeste.")
+
+    year = kwargs.pop("max_utd_skoleaar_start")
     if year is None:
         return None
     if isinstance(year, str) and len(year) == 4 and year.isascii() and year.isdecimal():
