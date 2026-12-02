@@ -35,26 +35,18 @@ def _generate_utd_hoeyeste_last_view(
 def _generate_utd_hoeyeste_view(
     alias: str,
     connection: db.DuckDBPyConnection,
+    *,
+    max_utd_skoleaar_start: int | None = None,
 ) -> None:
     from nudb_use.datasets import NudbData  # Avoids circular import
 
     eksamen_avslutta_hoeyeste = NudbData("eksamen_avslutta_hoeyeste")
-
-    # Find the latest year present in the source after computing the derived date
-    last_year_data = connection.sql(f"""
-        SELECT
-            EXTRACT(
-                YEAR FROM MAX(COALESCE(utd_aktivitet_slutt, uh_eksamen_dato))
-            )::INTEGER AS last_year_data
-        FROM
-            {eksamen_avslutta_hoeyeste.alias};
-        """).df()["last_year_data"].iloc[0]
-
-    if last_year_data is None:
-        raise ValueError("No data found in `eksamen_avslutta_hoeyeste`.")
-
+    school_year_filter = ""
+    if max_utd_skoleaar_start is not None:
+        school_year_filter = f"WHERE COALESCE(TRY_CAST(utd_skoleaar_start AS INTEGER) <= {max_utd_skoleaar_start}, TRUE)"
     logger.info(
-        f"Deriving `utd_hoeyeste` with the last year being: {last_year_data} as view."
+        "Deriving `utd_hoeyeste` with max_utd_skoleaar_start=%s.",
+        max_utd_skoleaar_start,
     )
 
     query = f"""
@@ -85,6 +77,7 @@ def _generate_utd_hoeyeste_view(
                 nudb_dataset_id
             FROM
                 {eksamen_avslutta_hoeyeste.alias}
+            {school_year_filter}
         ),
 
         T1 AS (

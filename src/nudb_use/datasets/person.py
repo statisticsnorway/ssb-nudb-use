@@ -136,9 +136,8 @@ def _generate_snr2alder16_view(alias: str, connection: db.DuckDBPyConnection) ->
     utd_hoeyeste = NudbData("utd_hoeyeste")
     freg = NudbData("freg_situttak")
 
-    last_year = int(
-        utd_hoeyeste.select("MAX(utd_hoeyeste_aar) AS last_year").df()["last_year"][0]
-    )
+    max_year = utd_hoeyeste.select("MAX(utd_hoeyeste_aar)").sql().fetchall()[0][0]
+    last_year = "NULL" if max_year is None else str(int(max_year))
 
     query = f"""
         CREATE VIEW
@@ -148,6 +147,7 @@ def _generate_snr2alder16_view(alias: str, connection: db.DuckDBPyConnection) ->
             foedselsdato AS pers_foedselsdato,
             EXTRACT(YEAR FROM foedselsdato) AS pers_foedselsaar,
             CASE
+                WHEN {last_year} IS NULL THEN NULL
                 WHEN pers_foedselsaar + 16 >  {last_year}  THEN {last_year}
                 WHEN pers_foedselsaar + 16 <  {VSENSUR_P1} THEN {VSENSUR_P1} /* Venstrejustering */
                 WHEN pers_foedselsaar + 16 <= {last_year}  THEN pers_foedselsaar + 16

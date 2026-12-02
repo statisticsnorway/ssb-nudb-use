@@ -1,6 +1,25 @@
 nudb\_use.datasets package
 ==========================
 
+School-year cutoff for education derivations
+--------------------------------------------
+
+To derive highest and parental education while the 2026–27 source data is
+still incomplete, set the latest included school-year start when loading
+``utd_hoeyeste``. Then load ``utd_foreldres_utdnivaa``.
+
+.. code-block:: python
+
+   from nudb_use.datasets import NudbData
+
+   highest = NudbData("utd_hoeyeste", max_utd_skoleaar_start="2025")
+   parental = NudbData("utd_foreldres_utdnivaa")
+
+The cutoff applies to ``utd_skoleaar_start`` before education records are
+ranked. Records with a missing school-year start remain eligible. Parental
+education uses the attached ``utd_hoeyeste`` view with its cutoff. In this
+workflow both datasets use live derivations, even when baked files are enabled.
+
 Dataset provenance
 ------------------
 

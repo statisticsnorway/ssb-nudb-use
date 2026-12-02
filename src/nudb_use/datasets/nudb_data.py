@@ -57,7 +57,10 @@ class NudbData:
         name: Name of the dataset.
         attach_using_init: Should dataset be attached to the internal database?
         *args: Unnamed arguments passed on to the dataset generator.
-        **kwargs: Named arguments passed on to the dataset generator.
+        **kwargs: Named arguments passed on to the dataset generator. For
+            ``utd_hoeyeste``, ``max_utd_skoleaar_start`` sets the inclusive
+            school-year cutoff as a four-digit string or integer. Load this
+            dataset before ``utd_foreldres_utdnivaa`` to share its cutoff.
 
     Raises:
         ValueError: If the dataset name isn't recognized.
@@ -65,6 +68,7 @@ class NudbData:
 
     _baked_options: tuple[bool, bool] | None
     _baked_path: Path | None
+    _max_utd_skoleaar_start: int | None
 
     def __init__(
         self, name: str, attach_using_init: bool = True, *args: Any, **kwargs: Any
@@ -84,20 +88,41 @@ class NudbData:
                     f"Unrecognized NUDB dataset ({name})!\nAvailable datasets:\n\t{available}"
                 )
 
-            baked_options = _current_baked_options(name)
             existing = nudb_database._datasets.get(name)
-            if existing is not None and existing._baked_options == baked_options:
+            max_year = (
+                existing._max_utd_skoleaar_start if existing is not None else None
+            )
+            if "max_utd_skoleaar_start" in kwargs:
+                if name != "utd_hoeyeste" or name in nudb_database._parquet_overrides:
+                    raise ValueError(
+                        "max_utd_skoleaar_start requires deriving utd_hoeyeste."
+                    )
+                max_year = _parse_max_utd_skoleaar_start(
+                    kwargs.pop("max_utd_skoleaar_start")
+                )
+
+            baked_options = _current_baked_options(name, max_year)
+            if (
+                existing is not None
+                and existing._max_utd_skoleaar_start == max_year
+                and existing._baked_options == baked_options
+            ):
                 logger.info("Dataset is already initialized!")
                 self._copy_attributes_from_existing(existing)
                 return
 
             self._baked_options = baked_options
+            self._max_utd_skoleaar_start = max_year
             self._baked_path = (
                 _get_latest_path_baked_data(name, use_v0=baked_options[1])
                 if baked_options is not None and baked_options[0]
                 else None
             )
-            if existing is not None and existing._baked_path == self._baked_path:
+            if (
+                existing is not None
+                and existing._max_utd_skoleaar_start == max_year
+                and existing._baked_path == self._baked_path
+            ):
                 existing._baked_options = baked_options
                 self._copy_attributes_from_existing(existing)
                 return
@@ -116,6 +141,8 @@ class NudbData:
                 self.is_baked = True
 
             else:
+                if max_year is not None:
+                    kwargs["max_utd_skoleaar_start"] = max_year
                 self.generator = partial(
                     nudb_database._dataset_generators[name], *args, **kwargs
                 )
@@ -267,6 +294,7 @@ QUERY:
         self.is_baked = other.is_baked
         self._baked_options = other._baked_options
         self._baked_path = other._baked_path
+        self._max_utd_skoleaar_start = other._max_utd_skoleaar_start
 
     def _check_query_validity(self) -> None:
         if self._join and not self._using and not self._on:
@@ -604,7 +632,23 @@ QUERY:
         meta.write_metadata_document()
 
 
-def _current_baked_options(name: str) -> tuple[bool, bool] | None:
+def _parse_max_utd_skoleaar_start(year: Any) -> int | None:
+    if year is None:
+        return None
+    if isinstance(year, str) and len(year) == 4 and year.isascii() and year.isdecimal():
+        year = int(year)
+    if type(year) is not int or not 1000 <= year <= 9999:
+        raise ValueError("max_utd_skoleaar_start must be a four-digit year.")
+    return year
+
+
+def _current_baked_options(name: str, max_year: int | None) -> tuple[bool, bool] | None:
+    if max_year is not None:
+        return None
+    if name == "utd_foreldres_utdnivaa":
+        highest = nudb_database._datasets.get("utd_hoeyeste")
+        if highest is not None and highest._max_utd_skoleaar_start is not None:
+            return None
     dataset = settings.datasets.get(name)
     if dataset is None or not dataset.baked or name in nudb_database._parquet_overrides:
         return None

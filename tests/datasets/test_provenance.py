@@ -70,6 +70,93 @@ def test_hoeyeste_retains_provenance_of_selected_event(database: _NudbDatabase) 
     ]
 
 
+@pytest.mark.parametrize("cutoff", [None, "2025", 2024])
+def test_school_year_cutoff_applies_to_both_education_derivations(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch, cutoff: str | int | None
+) -> None:
+    _input(
+        database,
+        "avslutta_fullfoert",
+        pd.DataFrame(
+            {
+                "snr": ["1000001", "1000001"],
+                "nus2000": ["411101", "611101"],
+                "utd_skoleaar_start": ["2025", "2026"],
+                "utd_aktivitet_slutt": pd.to_datetime(["2026-06-01", "2026-10-01"]),
+                "utd_klassetrinn": ["13", "16"],
+                "utd_fullfoertkode": ["8", "8"],
+                "uh_gruppering_nus": ["99", "99"],
+                "utd_datakilde": ["04", "04"],
+                "utd_studieland": ["000", "000"],
+                "utd_hendelse_id": [1, 2],
+                "nudb_dataset_id": ["completed_2025", "completed_2026"],
+            }
+        ),
+    )
+    _input(
+        database,
+        "eksamen_hoeyeste",
+        pd.DataFrame(
+            {
+                "snr": ["1000002"],
+                "nus2000": ["611101"],
+                "utd_skoleaar_start": ["2026"],
+                "uh_eksamen_dato": pd.to_datetime(["2026-09-01"]),
+                "uh_eksamen_studpoeng": [120],
+                "uh_gruppering_nus": ["99"],
+                "utd_datakilde": ["04"],
+                "utd_klassetrinn": ["16"],
+                "utd_hendelse_id": [3],
+                "nudb_dataset_id": ["exam_2026"],
+            }
+        ),
+    )
+    _input(
+        database,
+        "slekt_snr",
+        pd.DataFrame(
+            {"snr": ["child"], "far_snr": ["1000001"], "mor_snr": ["1000002"]}
+        ),
+    )
+    _input(
+        database,
+        "freg_situttak",
+        pd.DataFrame(
+            {
+                "snr": ["child"],
+                "foedselsdato": pd.to_datetime(["2012-01-01"]),
+                "nudb_dataset_id": ["freg"],
+            }
+        ),
+    )
+
+    baseline = NudbData("utd_hoeyeste")
+    assert sorted(baseline.df()["utd_hendelse_id"]) == [1, 2, 3]
+
+    if cutoff is not None:
+        monkeypatch.setattr(settings.options, "baked_data_use", True)
+        limited = NudbData("utd_hoeyeste", max_utd_skoleaar_start=cutoff)
+        assert limited.alias == baseline.alias
+        assert not limited.is_baked
+
+    parental = NudbData("utd_foreldres_utdnivaa").df()
+    highest = NudbData("utd_hoeyeste").df()
+    if cutoff is None:
+        assert sorted(highest["utd_hendelse_id"]) == [1, 2, 3]
+        assert parental["pers_aar_16"].tolist() == [2027]
+        assert parental["utd_hoeyeste_mor_nus2000"].notna().all()
+    elif cutoff == "2025":
+        assert highest["utd_hendelse_id"].tolist() == [1]
+        assert highest["utd_hoeyeste_aar"].tolist() == [2026]
+        assert parental["pers_aar_16"].tolist() == [2026]
+        assert parental["utd_hoeyeste_far_nus2000"].tolist() == ["411101"]
+        assert parental["utd_hoeyeste_mor_nus2000"].isna().all()
+    else:
+        assert highest.empty
+        assert parental["pers_aar_16"].isna().all()
+        assert parental["utd_foreldres_utdnivaa_16aar_nus2000"].isna().all()
+
+
 @pytest.mark.parametrize(
     ("father_rank", "mother_rank", "winner"),
     [
