@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import duckdb as db
 import pandas as pd
 import pytest
+from nudb_config import settings
 
 from nudb_use.datasets import NudbData
 from nudb_use.datasets import bof
@@ -16,6 +17,7 @@ from nudb_use.variables import derive
 @pytest.fixture
 def database(monkeypatch: pytest.MonkeyPatch) -> _NudbDatabase:
     database = _NudbDatabase()
+    monkeypatch.setattr(settings.options, "baked_data_use", False)
     monkeypatch.setattr(database_module, "nudb_database", database)
     monkeypatch.setattr("nudb_use.datasets.nudb_data.nudb_database", database)
     monkeypatch.setattr(
@@ -62,10 +64,81 @@ def test_hoeyeste_retains_provenance_of_selected_event(database: _NudbDatabase) 
 
     highest = NudbData("utd_hoeyeste").df()
     assert highest["utd_hendelse_id"].tolist() == [2]
+    assert highest["utd_foerste_aar"].tolist() == ["2010"]
     assert highest["nudb_dataset_id"].tolist() == ["winning_source>utd_hoeyeste"]
-    assert NudbData("utd_hoeyeste_last").df()["nudb_dataset_id"].tolist() == [
+    latest = NudbData("utd_hoeyeste_last").df()
+    assert latest["last_utd_hoeyeste_aar"].tolist() == ["2010"]
+    assert latest["nudb_dataset_id"].tolist() == [
         "winning_source>utd_hoeyeste>utd_hoeyeste_last"
     ]
+
+
+def test_parental_education_uses_completion_and_exam_records(
+    database: _NudbDatabase,
+) -> None:
+    _input(
+        database,
+        "avslutta_fullfoert",
+        pd.DataFrame(
+            {
+                "snr": ["1000001", "1000001"],
+                "nus2000": ["411101", "611101"],
+                "utd_skoleaar_start": ["2025", "2026"],
+                "utd_aktivitet_slutt": pd.to_datetime(["2026-06-01", "2026-10-01"]),
+                "utd_klassetrinn": ["13", "16"],
+                "utd_fullfoertkode": ["8", "8"],
+                "uh_gruppering_nus": ["99", "99"],
+                "utd_datakilde": ["04", "04"],
+                "utd_studieland": ["000", "000"],
+                "utd_hendelse_id": [1, 2],
+                "nudb_dataset_id": ["completed_2025", "completed_2026"],
+            }
+        ),
+    )
+    _input(
+        database,
+        "eksamen_hoeyeste",
+        pd.DataFrame(
+            {
+                "snr": ["1000002"],
+                "nus2000": ["611101"],
+                "utd_skoleaar_start": ["2026"],
+                "uh_eksamen_dato": pd.to_datetime(["2026-09-01"]),
+                "uh_eksamen_studpoeng": [120],
+                "uh_gruppering_nus": ["99"],
+                "utd_datakilde": ["04"],
+                "utd_klassetrinn": ["16"],
+                "utd_hendelse_id": [3],
+                "nudb_dataset_id": ["exam_2026"],
+            }
+        ),
+    )
+    _input(
+        database,
+        "slekt_snr",
+        pd.DataFrame(
+            {"snr": ["child"], "far_snr": ["1000001"], "mor_snr": ["1000002"]}
+        ),
+    )
+    _input(
+        database,
+        "freg_situttak",
+        pd.DataFrame(
+            {
+                "snr": ["child"],
+                "foedselsdato": pd.to_datetime(["2012-01-01"]),
+                "nudb_dataset_id": ["freg"],
+            }
+        ),
+    )
+
+    highest = NudbData("utd_hoeyeste").df()
+    assert sorted(highest["utd_hendelse_id"]) == [1, 2, 3]
+
+    parental = NudbData("utd_foreldres_utdnivaa").df()
+    assert parental["pers_aar_16"].tolist() == ["2027"]
+    assert parental["utd_hoeyeste_far_nus2000"].notna().all()
+    assert parental["utd_hoeyeste_mor_nus2000"].notna().all()
 
 
 @pytest.mark.parametrize(
@@ -190,9 +263,10 @@ def test_age_view_preserves_population_source(database: _NudbDatabase) -> None:
             }
         ),
     )
-    assert NudbData("_snr2alder16").df()["nudb_dataset_id"].tolist() == [
-        "population_source>_snr2alder16"
-    ]
+    result = NudbData("_snr2alder16").df()
+    assert result["nudb_dataset_id"].tolist() == ["population_source>_snr2alder16"]
+    assert result["pers_foedselsaar"].tolist() == ["1990"]
+    assert result["pers_foedselsdato"].dtype == "datetime64[s]"
 
 
 def test_bu_igang_starts_fresh_provenance(database: _NudbDatabase) -> None:
@@ -224,7 +298,7 @@ def test_bu_igang_starts_fresh_provenance(database: _NudbDatabase) -> None:
             {
                 "snr": ["1000001"],
                 "utd_hoeyeste_nus2000": ["411101"],
-                "utd_hoeyeste_aar": [2010],
+                "utd_hoeyeste_aar": ["2010"],
             }
         ),
     )

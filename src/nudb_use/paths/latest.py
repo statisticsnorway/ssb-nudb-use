@@ -6,6 +6,7 @@ from dapla_metadata.datasets.core import Datadoc
 from dapla_metadata.datasets.dapla_dataset_path_info import DaplaDatasetPathInfo
 from fagfunksjoner.paths.versions import get_latest_fileversions
 from nudb_config import settings
+from nudb_config.pydantic.datasets import Dataset
 
 from nudb_use.nudb_logger import LoggerStack
 from nudb_use.nudb_logger import logger
@@ -80,8 +81,38 @@ def _reveal_produkt_paths() -> None:
         logger.warning(f"{produkt} is already in searchable paths, nothing to add...")
 
 
+def _configured_dataset_globs(
+    dataset: Dataset, *, include_internal: bool = False
+) -> list[tuple[Path, str]]:
+    if not (dataset.team and dataset.bucket and dataset.path_glob):
+        return []
+
+    external = Path(SHARED_ROOT_EXTERNAL) / dataset.team / dataset.bucket
+    globs = [(external, dataset.path_glob)]
+    if include_internal:
+        external_glob = external / dataset.path_glob
+        education_root = Path(SHARED_UTDANNING_EXTERNAL)
+        if external_glob.is_relative_to(education_root):
+            relative_glob = external_glob.relative_to(education_root).as_posix()
+            globs.insert(0, (Path(SHARED_UTDANNING_INTERNAL), relative_glob))
+    return globs
+
+
+def _glob_configured_files(globs: list[tuple[Path, str]]) -> list[Path]:
+    return [
+        path for root, pattern in globs for path in root.glob(pattern) if path.is_file()
+    ]
+
+
 def _get_available_files(filename: str = "", filetype: str = "parquet") -> list[Path]:
     global POSSIBLE_PATHS
+    datameta = settings.datasets.get(filename)
+    baked_patterns = [
+        str(root / pattern)
+        for dataset in settings.datasets.values()
+        if dataset.baked
+        for root, pattern in _configured_dataset_globs(dataset, include_internal=True)
+    ]
     # For custom paths we don't know if there is a klargjorte-data
     # directory, so we search in the directory directly as well
     # We could perhaps rework this logic into _add_delt_path()
@@ -95,14 +126,18 @@ def _get_available_files(filename: str = "", filetype: str = "parquet") -> list[
     ]
 
     logger.debug(f"globs = {globs}")
-    files = []
+    files: list[Path] = []
 
     for path in POSSIBLE_PATHS:
         if not path.is_dir():
             continue
 
         for glob in globs:
-            files += list(path.glob(glob))
+            files.extend(
+                candidate
+                for candidate in path.glob(glob)
+                if not any(candidate.match(pattern) for pattern in baked_patterns)
+            )
 
     if files:
         logger.info(
@@ -112,17 +147,13 @@ def _get_available_files(filename: str = "", filetype: str = "parquet") -> list[
 
     # Fall back to the dataset config for external datasets that live in other teams
     if (
-        filename in settings.datasets
-        and settings.datasets[filename].team != settings.dapla_team
+        datameta is not None
+        and not datameta.baked
+        and datameta.team != settings.dapla_team
     ):
-        datameta = settings.datasets[filename]
-        if datameta.team and datameta.bucket and datameta.path_glob:
-            local_path = Path(
-                f"{SHARED_ROOT_EXTERNAL}/{datameta.team}/{datameta.bucket}/"
-            )
-            found_files = list(local_path.glob(datameta.path_glob))
-            if found_files:
-                return found_files
+        found_files = _glob_configured_files(_configured_dataset_globs(datameta))
+        if found_files:
+            return found_files
         # If we are here, the file looks external, but we couldnt find it locally
         msg = f"Either you need to get access to and mount locally the bucket {datameta.bucket} from the team {datameta.team}.\n"
         msg += f"Or the config is missing an important value for the dataset `{filename}`, the team name: `{datameta.team}`,"
