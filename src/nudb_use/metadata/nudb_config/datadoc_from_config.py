@@ -17,7 +17,6 @@ from dapla_metadata.variable_definitions.variable_definition import VariableDefi
 from nudb_config import settings
 from nudb_config.pydantic.variables import Variable
 from pydantic import AnyUrl
-from requests.exceptions import RequestException
 
 from nudb_use.nudb_logger import handler
 from nudb_use.nudb_logger import logger
@@ -82,7 +81,6 @@ def _lookup_vardef(name: str, vardef_id: str | None) -> VariableDefinition | Non
     except (
         VardefClientError,
         VariableNotFoundError,
-        RequestException,
         OSError,
         RuntimeError,
         ValueError,
@@ -99,6 +97,23 @@ def _lookup_vardef(name: str, vardef_id: str | None) -> VariableDefinition | Non
                 "Continuing with NUDB config."
             )
         return None
+
+
+def _append_lineage_notes(
+    text: str, labels: tuple[str, ...], sources: tuple[list[str] | None, ...]
+) -> str:
+    for label, values in zip(labels, sources, strict=True):
+        if not values:
+            continue
+        note = f"{label}: {', '.join(values)}."
+        if label.startswith("Nudb-datasett"):
+            previous_label = label.removeprefix("Nudb-").capitalize()
+            previous_note = previous_label + note[len(label) :]
+            text = text.replace(previous_note, note)
+        text = text.replace(f"\n\n{note}", f" {note}")
+        if " ".join(note.split()) not in " ".join(text.split()):
+            text = f"{text} {note.strip()}"
+    return text
 
 
 def _merge_language_text(
@@ -127,21 +142,71 @@ def _merge_language_text(
         )
         for lang, labels in _LINEAGE_LABELS.items():
             if text := (texts.get(lang) or "").strip():
-                for label, values in zip(labels, sources, strict=True):
-                    if values:
-                        note = f"{label}: {', '.join(values)}."
-                        if label.startswith("Nudb-datasett"):
-                            previous_label = label.removeprefix("Nudb-").capitalize()
-                            previous_note = previous_label + note[len(label) :]
-                            text = text.replace(previous_note, note)
-                        text = text.replace(f"\n\n{note}", f" {note}")
-                        if " ".join(note.split()) not in " ".join(text.split()):
-                            text = f"{text} {note.strip()}"
-                texts[lang] = text
+                texts[lang] = _append_lineage_notes(text, labels, sources)
 
     return [
         {"languageCode": lang, "languageText": text} for lang, text in texts.items()
     ]
+
+
+def _vardef_text(
+    vardef: VariableDefinition,
+) -> tuple[dict[str, str], dict[str, str]]:
+    names: dict[str, str] = {}
+    comments: dict[str, str] = {}
+    vardef_names = vardef.name.model_dump()
+    definition = vardef.definition.model_dump()
+    vardef_comments = vardef.comment.model_dump() if vardef.comment else {}
+    for lang in _LANGUAGES:
+        name_text = vardef_names.get(lang)
+        if name_text and name_text.strip():
+            names[lang] = name_text
+        parts = [
+            text.strip()
+            for text in (definition.get(lang), vardef_comments.get(lang))
+            if text and text.strip()
+        ]
+        if parts:
+            comments[lang] = "\n\n".join(dict.fromkeys(parts))
+    return names, comments
+
+
+def _enrich_variable_links_and_format(
+    variable: VariableType,
+    config: Variable,
+    vardef: VariableDefinition | None,
+    *,
+    overwrite_from_metadata_systems: bool,
+) -> None:
+    classification: int | str | None = config.klass_codelist
+    if vardef is not None and (
+        overwrite_from_metadata_systems or not variable.definition_uri
+    ):
+        variable.definition_uri = AnyUrl(
+            f"urn:ssb:variable-definition:vardef:{vardef.id}"
+        )
+
+    reference = vardef.classification_reference if vardef is not None else None
+    if classification != 0 and reference and reference.isdigit() and int(reference) > 0:
+        classification = reference
+
+    if (
+        classification
+        and str(classification).isdigit()
+        and int(classification) > 0
+        and (overwrite_from_metadata_systems or not variable.classification_uri)
+    ):
+        variable.classification_uri = AnyUrl(
+            f"urn:ssb:classification:klass:{classification}"
+        )
+
+    if (
+        config.length
+        and variable.data_type == "STRING"
+        and (overwrite_from_metadata_systems or not variable.format)
+    ):
+        lengths = "|".join(f".{{{length}}}" for length in sorted(set(config.length)))
+        variable.format = f"^(?:{lengths})$"
 
 
 def _enrich_variable(
@@ -154,34 +219,9 @@ def _enrich_variable(
 ) -> None:
     names: dict[str, str] = {}
     comments = {"nb": config.description_short} if config.description_short else {}
-    classification: int | str | None = config.klass_codelist
     if vardef is not None:
-        vardef_names = vardef.name.model_dump()
-        definition = vardef.definition.model_dump()
-        vardef_comments = vardef.comment.model_dump() if vardef.comment else {}
-        for lang in _LANGUAGES:
-            name_text = vardef_names.get(lang)
-            if name_text and name_text.strip():
-                names[lang] = name_text
-            parts = [
-                text.strip()
-                for text in (definition.get(lang), vardef_comments.get(lang))
-                if text and text.strip()
-            ]
-            if parts:
-                comments[lang] = "\n\n".join(dict.fromkeys(parts))
-        if overwrite_from_metadata_systems or not variable.definition_uri:
-            variable.definition_uri = AnyUrl(
-                f"urn:ssb:variable-definition:vardef:{vardef.id}"
-            )
-        reference = vardef.classification_reference
-        if (
-            classification != 0
-            and reference
-            and reference.isdigit()
-            and int(reference) > 0
-        ):
-            classification = reference
+        names, vardef_comments = _vardef_text(vardef)
+        comments.update(vardef_comments)
 
     language_type = (
         type(variable.name) if variable.name is not None else model.LanguageStringType
@@ -208,19 +248,37 @@ def _enrich_variable(
     if merged_comments:
         variable.comment = language_type.model_validate(merged_comments)
 
-    if classification and str(classification).isdigit() and int(classification) > 0:
-        if overwrite_from_metadata_systems or not variable.classification_uri:
-            variable.classification_uri = AnyUrl(
-                f"urn:ssb:classification:klass:{classification}"
-            )
+    _enrich_variable_links_and_format(
+        variable,
+        config,
+        vardef,
+        overwrite_from_metadata_systems=overwrite_from_metadata_systems,
+    )
 
-    if (
-        config.length
-        and variable.data_type == "STRING"
-        and (overwrite_from_metadata_systems or not variable.format)
-    ):
-        lengths = "|".join(f".{{{length}}}" for length in sorted(set(config.length)))
-        variable.format = f"^(?:{lengths})$"
+
+def _enrich_datadoc_variables(
+    meta: Datadoc, *, use_vardef: bool, overwrite_from_metadata_systems: bool
+) -> None:
+    definitions: dict[tuple[str, str], VariableDefinition | None] = {}
+    for name, variable in meta.variables_lookup.items():
+        config = settings.variables.get(name)
+        if config is None:
+            continue
+
+        vardef = None
+        if use_vardef and config.vardef_id != "":
+            key = ("id", config.vardef_id) if config.vardef_id else ("name", name)
+            if key not in definitions:
+                definitions[key] = _lookup_vardef(name, config.vardef_id)
+            vardef = definitions[key]
+
+        _enrich_variable(
+            variable,
+            name,
+            config,
+            vardef,
+            overwrite_from_metadata_systems=overwrite_from_metadata_systems,
+        )
 
 
 def initial_datadoc_from_nudb_config(
@@ -250,26 +308,11 @@ def initial_datadoc_from_nudb_config(
         if meta is None:
             return None
 
-        definitions: dict[tuple[str, str], VariableDefinition | None] = {}
-        for name, variable in meta.variables_lookup.items():
-            config = settings.variables.get(name)
-            if config is None:
-                continue
-
-            vardef = None
-            if use_vardef and config.vardef_id != "":
-                key = ("id", config.vardef_id) if config.vardef_id else ("name", name)
-                if key not in definitions:
-                    definitions[key] = _lookup_vardef(name, config.vardef_id)
-                vardef = definitions[key]
-
-            _enrich_variable(
-                variable,
-                name,
-                config,
-                vardef,
-                overwrite_from_metadata_systems=overwrite_from_metadata_systems,
-            )
+        _enrich_datadoc_variables(
+            meta,
+            use_vardef=use_vardef,
+            overwrite_from_metadata_systems=overwrite_from_metadata_systems,
+        )
 
         if write:
             try:

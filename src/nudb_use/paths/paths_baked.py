@@ -53,7 +53,7 @@ def _previous_baked_metadata(name: str, target: Path) -> Path | None:
             candidates[sidecar] = order
 
     if candidates:
-        return max(candidates, key=candidates.__getitem__)
+        return max(candidates.items(), key=lambda candidate: candidate[1])[0]
 
     searched = ", ".join(str(root / glob) for root, glob in searches)
     logger.warning(f"No previous Datadoc sidecar for {target}. Searched {searched}.")
