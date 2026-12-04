@@ -7,13 +7,58 @@ from dapla_metadata.datasets.dapla_dataset_path_info import DaplaDatasetPathInfo
 from fagfunksjoner.paths.versions import get_latest_fileversions
 from nudb_config import settings
 
+from nudb_use.nudb_logger import logger
 from nudb_use.paths.latest import _configured_dataset_globs
 from nudb_use.paths.latest import _glob_configured_files
+from nudb_use.paths.path_parse import get_periods_from_path
 from nudb_use.paths.path_utils import next_path_mkdir
 
 
 class _BakedDatasetNotFoundError(FileNotFoundError):
     """No eligible baked Parquet file exists for a configured dataset."""
+
+
+def _period_and_version(path: Path) -> tuple[date, int] | None:
+    try:
+        periods = get_periods_from_path(path)
+        period = periods[1] if isinstance(periods, tuple) else periods
+        version = DaplaDatasetPathInfo(path).dataset_version
+        if period is not None and version is not None:
+            return period, int(version)
+    except ValueError:
+        pass
+    return None
+
+
+def _previous_baked_metadata(name: str, target: Path) -> Path | None:
+    target_order = _period_and_version(target)
+    if target_order is None:
+        logger.warning(f"Unable to determine the period and version of {target}")
+        return None
+
+    stem = target.name.split("_p", 1)[0]
+    pattern = f"{stem}_p*_v*__DOC.json"
+    globs = _configured_dataset_globs(settings.datasets[name], include_internal=True)
+    searches = [(target.parent, pattern)]
+    searches.extend(
+        (root, Path(glob).with_name(pattern).as_posix()) for root, glob in globs
+    )
+    searches = list(dict.fromkeys(searches))
+    candidates = {}
+    for sidecar in _glob_configured_files(searches):
+        parquet = sidecar.with_name(
+            sidecar.name.removesuffix("__DOC.json") + ".parquet"
+        )
+        order = _period_and_version(parquet)
+        if order is not None and order < target_order:
+            candidates[sidecar] = order
+
+    if candidates:
+        return max(candidates.items(), key=lambda candidate: candidate[1])[0]
+
+    searched = ", ".join(str(root / glob) for root, glob in searches)
+    logger.warning(f"No previous Datadoc sidecar for {target}. Searched {searched}.")
+    return None
 
 
 def _get_latest_path_baked_data(name: str, *, use_v0: bool) -> Path:
