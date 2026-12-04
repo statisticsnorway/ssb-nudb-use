@@ -39,12 +39,13 @@ def _previous_baked_metadata(name: str, target: Path) -> Path | None:
     stem = target.name.split("_p", 1)[0]
     pattern = f"{stem}_p*_v*__DOC.json"
     globs = _configured_dataset_globs(settings.datasets[name], include_internal=True)
-    searches = dict.fromkeys(
-        [(target.parent, pattern)]
-        + [(root, Path(glob).with_name(pattern).as_posix()) for root, glob in globs]
+    searches = [(target.parent, pattern)]
+    searches.extend(
+        (root, Path(glob).with_name(pattern).as_posix()) for root, glob in globs
     )
+    searches = list(dict.fromkeys(searches))
     candidates = {}
-    for sidecar in _glob_configured_files(list(searches)):
+    for sidecar in _glob_configured_files(searches):
         parquet = sidecar.with_name(
             sidecar.name.removesuffix("__DOC.json") + ".parquet"
         )
