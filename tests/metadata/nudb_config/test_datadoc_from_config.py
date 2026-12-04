@@ -37,7 +37,7 @@ def test_copy_and_enrich_datadoc(
     old = initial_datadoc_from_nudb_config(previous, use_vardef=False, write=False)
     assert old is not None
     old.variables_lookup["local"].comment = model.LanguageStringType.model_validate(
-        [{"languageCode": "nb", "languageText": "Reviewed comment"}]
+        [{"languageCode": "nb", "languageText": "  Reviewed comment  "}]
     )
     old.write_metadata_document()
     previous_sidecar = metadatapath_from_path(previous)
@@ -51,6 +51,7 @@ def test_copy_and_enrich_datadoc(
             "vardef_id": "shared-id",
             "length": [2, 3],
             "renamed_from": ["old_name"],
+            "derived_uses_datasets": ["utd_hoeyeste"],
         }
     )
     monkeypatch.setattr(
@@ -74,8 +75,14 @@ def test_copy_and_enrich_datadoc(
     assert set(meta.variables_lookup) == {"local", "added"}
     variable = meta.variables_lookup["local"]
     texts = _texts(variable.comment)
-    assert texts["nb"] == "Reviewed comment\n\nTidligere navn: old_name."
-    assert texts["en"] == "English definition\n\nPrevious names: old_name."
+    assert texts["nb"] == (
+        "Reviewed comment Tidligere navn: old_name. "
+        "Nudb-datasett brukt i avledningen: utd_hoeyeste."
+    )
+    assert texts["en"] == (
+        "English definition Previous names: old_name. "
+        "Datasets used in the derivation: utd_hoeyeste."
+    )
     assert (
         str(variable.definition_uri) == "urn:ssb:variable-definition:vardef:shared-id"
     )
@@ -90,10 +97,13 @@ def test_copy_and_enrich_datadoc(
     repeated = initial_datadoc_from_nudb_config(target, write=False)
     assert repeated is not None
     assert _texts(repeated.variables_lookup["local"].comment) == texts
-    overwritten = initial_datadoc_from_nudb_config(target, overwrite=True, write=False)
+    overwritten = initial_datadoc_from_nudb_config(
+        target, overwrite_from_metadata_systems=True, write=False
+    )
     assert overwritten is not None
     assert _texts(overwritten.variables_lookup["local"].comment)["nb"] == (
-        "Vardef definition\n\nTidligere navn: old_name."
+        "Vardef definition Tidligere navn: old_name. "
+        "Nudb-datasett brukt i avledningen: utd_hoeyeste."
     )
     assert target_sidecar.read_bytes() == written
 

@@ -26,8 +26,8 @@ from nudb_use.paths.path_utils import metadatapath_from_path
 _DATADOC_LOG_LOCK = RLock()
 _LANGUAGES = ("nb", "nn", "en")
 _LINEAGE_LABELS = {
-    "nb": ("Tidligere navn", "Avledet fra", "Datasett brukt i avledningen"),
-    "nn": ("Tidlegare namn", "Avleidd frå", "Datasett brukte i avleiinga"),
+    "nb": ("Tidligere navn", "Avledet fra", "Nudb-datasett brukt i avledningen"),
+    "nn": ("Tidlegare namn", "Avleidd frå", "Nudb-datasett brukte i avleiinga"),
     "en": ("Previous names", "Derived from", "Datasets used in the derivation"),
 }
 
@@ -114,7 +114,9 @@ def _merge_language_text(
         if entry.get("languageCode")
     }
     for lang, value in additions.items():
-        if value.strip() and (overwrite_from_metadata_systems or not (texts.get(lang) or "").strip()):
+        if value.strip() and (
+            overwrite_from_metadata_systems or not (texts.get(lang) or "").strip()
+        ):
             texts[lang] = value
 
     if lineage is not None:
@@ -124,12 +126,17 @@ def _merge_language_text(
             lineage.derived_uses_datasets,
         )
         for lang, labels in _LINEAGE_LABELS.items():
-            if text := texts.get(lang):
+            if text := (texts.get(lang) or "").strip():
                 for label, values in zip(labels, sources, strict=True):
                     if values:
                         note = f"{label}: {', '.join(values)}."
+                        if label.startswith("Nudb-datasett"):
+                            previous_label = label.removeprefix("Nudb-").capitalize()
+                            previous_note = previous_label + note[len(label) :]
+                            text = text.replace(previous_note, note)
+                        text = text.replace(f"\n\n{note}", f" {note}")
                         if " ".join(note.split()) not in " ".join(text.split()):
-                            text = f"{text.rstrip()}\n\n{note}"
+                            text = f"{text} {note.strip()}"
                 texts[lang] = text
 
     return [
@@ -188,7 +195,9 @@ def _enrich_variable(
         item["languageCode"] == "nb" and (item["languageText"] or "").strip()
         for item in merged_names
     ):
-        merged_names = _merge_language_text(merged_names, {"nb": name}, overwrite_from_metadata_systems=False)
+        merged_names = _merge_language_text(
+            merged_names, {"nb": name}, overwrite_from_metadata_systems=False
+        )
     merged_comments = _merge_language_text(
         variable.comment.model_dump() if variable.comment is not None else None,
         comments,
@@ -254,7 +263,13 @@ def initial_datadoc_from_nudb_config(
                     definitions[key] = _lookup_vardef(name, config.vardef_id)
                 vardef = definitions[key]
 
-            _enrich_variable(variable, name, config, vardef, overwrite_from_metadata_systems=overwrite_from_metadata_systems)
+            _enrich_variable(
+                variable,
+                name,
+                config,
+                vardef,
+                overwrite_from_metadata_systems=overwrite_from_metadata_systems,
+            )
 
         if write:
             try:
