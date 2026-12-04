@@ -9,7 +9,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dynamic = ["classifiers"]
 dependencies = [
-    "ssb-nudb-config >=2026.11.3",
+    "ssb-nudb-config >=2026.12.0",
     "ssb-klass-python >=1.0.4",
     "ssb-fagfunksjoner >=1.1.4",
     "dapla-toolbelt-metadata >=0.19.0",

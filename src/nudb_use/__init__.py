@@ -13,6 +13,7 @@ from nudb_use.metadata import find_var_renames_for_dataset
 from nudb_use.metadata import find_vars
 from nudb_use.metadata import get_dtypes
 from nudb_use.metadata import get_list_of_columns_for_dataset
+from nudb_use.metadata import initial_datadoc_from_nudb_config
 from nudb_use.metadata import set_option
 from nudb_use.metadata import update_colnames
 from nudb_use.metadata.nudb_config import look_up_dtype_length_for_dataset
@@ -37,6 +38,7 @@ __all__ = [
     "get_dtypes",
     "get_list_of_columns_for_dataset",
     "get_periods_from_path",
+    "initial_datadoc_from_nudb_config",
     "latest_shared_paths",
     "logger",
     "look_up_dtype_length_for_dataset",
