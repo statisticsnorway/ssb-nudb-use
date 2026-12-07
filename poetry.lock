@@ -5300,14 +5300,13 @@ typing-extensions = ">=4.12.2"
 
 [[package]]
 name = "ssb-nudb-config"
-version = "2026.11.3"
+version = "2026.12.0"
 description = "The config for NUDB - Nasjonal utdanningsdatabase"
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "ssb_nudb_config-2026.11.3-py3-none-any.whl", hash = "sha256:a76162412ae330cd623c9419870950132c0d4c27704169aabc069e1e1c3b7ad7"},
-    {file = "ssb_nudb_config-2026.11.3.tar.gz", hash = "sha256:bcf1f5f2ef7d37546d4525cf5f01f29459524a4c32facb9d84938c535d3893bf"},
+    {file = "ssb_nudb_config-2026.12.0-py3-none-any.whl", hash = "sha256:0d3ad97870a178ef390c0c3eccbe574edf3886ff317d2f59608371206eb56cd1"},
 ]
 
 [package.dependencies]
@@ -6309,4 +6308,4 @@ propcache = ">=0.2.1"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12"
-content-hash = "bfc504b411e7a1c9826770012f46604de38112e05155d48070edf873d1f899e2"
+content-hash = "2285aa56ab31038f5b7227118d81e0a6b1f1fd78cbb757cf0ba73b5fb2f78dfc"

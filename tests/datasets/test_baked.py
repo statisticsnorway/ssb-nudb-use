@@ -12,6 +12,7 @@ from nudb_use.datasets import reset_nudb_database
 from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.paths import latest
 from nudb_use.paths.path_utils import metadatapath_from_path
+from nudb_use.paths.paths_baked import _previous_baked_metadata
 
 
 @pytest.fixture
@@ -182,8 +183,8 @@ def test_baked_writer_enforces_configured_and_preferred_dtypes(
 
     monkeypatch.setitem(nudb_database._dataset_generators, "utd_hoeyeste", derive)
     highest = NudbData("utd_hoeyeste")
-    highest._bake()
-    highest.where("FALSE")._bake()
+    highest._bake(use_vardef=False)
+    highest.where("FALSE")._bake(copy_metadata=True, use_vardef=False)
 
     directory = internal / "klargjorte-data" / "bakt"
     full = pd.read_parquet(directory / f"utd-hoeyeste_p{date.today()}_v1.parquet")
@@ -203,3 +204,24 @@ def test_baked_writer_enforces_configured_and_preferred_dtypes(
     assert full.at[0, "utd_klassetrinn"] == 8
     assert full["score"].dtype == "Float64"
     assert full["flag"].dtype == "bool[pyarrow]"
+
+
+def test_previous_baked_metadata_uses_end_period_and_numeric_version(
+    baked_mounts: tuple[Path, Path],
+) -> None:
+    internal, external = baked_mounts
+    source_dir = internal / "klargjorte-data" / "bakt"
+    other_dir = external / "klargjorte-data" / "bakt"
+    target = source_dir / "utd-hoeyeste_p2026-03-01_v10.parquet"
+    previous = other_dir / "utd-hoeyeste_p2026-01-01_p2026-03-01_v9__DOC.json"
+    for sidecar in (
+        previous,
+        metadatapath_from_path(target),
+        source_dir / "utd-hoeyeste_p2026-03-01_v2__DOC.json",
+        source_dir / "utd-hoeyeste_p2026-02-01_v99__DOC.json",
+        source_dir / "utd-hoeyeste_p2026-04-01_v1__DOC.json",
+        source_dir / "utd-foreldres-utdnivaa_p2026-03-01_v9__DOC.json",
+    ):
+        sidecar.touch()
+
+    assert _previous_baked_metadata("utd_hoeyeste", target) == previous
