@@ -34,6 +34,14 @@ nudb\_use.quality.colored\_views module
    :show-inheritance:
    :undoc-members:
 
+nudb\_use.quality.dtypes module
+-------------------------------
+
+.. automodule:: nudb_use.quality.dtypes
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 nudb\_use.quality.duplicated\_columns module
 --------------------------------------------
 
