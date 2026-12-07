@@ -102,7 +102,7 @@ def test_baked_hoeyeste_filters_invalid_snr(baked_mounts: tuple[Path, Path]) -> 
 
     highest = NudbData("utd_hoeyeste")
     assert highest.is_baked
-    assert sorted(highest.df()["snr"]) == [" Ab12cD3 ", "Ab12cD3"]
+    assert highest.df()["snr"].tolist() == ["Ab12cD3"]
 
 
 @pytest.mark.parametrize("name", ["utd_hoeyeste", "utd_foreldres_utdnivaa"])

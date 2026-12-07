@@ -23,7 +23,7 @@ __all__ = ["snr_mrk"]
 def snr_mrk(  # noqa:DOC201
     df: pd.DataFrame,
 ) -> pd.Series:
-    """Derive the column snr_mrk from snr-column, True if values in snr_col is notna, has a length of 7 and are wholly alphanumeric."""
+    """Mark SNR values that consist of exactly seven ASCII letters or digits."""
     with LoggerStack("Looking for weird content in the snr column"):
         if df["snr"].str.contains(" ").any():
             logger.warning("Some of your snr contain spaces, why bro?")
@@ -44,16 +44,10 @@ def snr_mrk(  # noqa:DOC201
         def is_str(x: object) -> TypeGuard[str]:
             return isinstance(x, str)
 
+        snr = df["snr"]
+        is_ascii = snr.apply(lambda x: is_str(x) and x.isascii()).astype(BOOL_DTYPE)
         snr_mrk: pd.Series = (
-            (df["snr"].notna())
-            & (df["snr"].str.strip().str.len() == 7)
-            & (df["snr"].str.strip().str.isalnum())
-            & (
-                df["snr"]
-                .str.strip()
-                .apply(lambda x: is_str(x) and x.isascii())
-                .astype(BOOL_DTYPE)
-            )  # Workaround because isascii is not supported in earlier versions of pandas, isascii fails on NAtypes?
+            snr.notna() & (snr.str.len() == 7) & snr.str.isalnum() & is_ascii
         ).astype(BOOL_DTYPE)
         percent = round(snr_mrk.sum() / len(snr_mrk) * 100, 2) if len(snr_mrk) else 0.00
         logger.info(

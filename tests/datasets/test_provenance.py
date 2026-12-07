@@ -76,7 +76,14 @@ def test_hoeyeste_retains_provenance_of_selected_event(database: _NudbDatabase) 
 def test_hoeyeste_filters_invalid_snr_from_exams_and_completions(
     database: _NudbDatabase,
 ) -> None:
-    invalid = [None, "", "123456", "123-567", "123e4567-e89b-42d3-a456-426614174000"]
+    invalid = [
+        None,
+        "",
+        "123456",
+        "123-567",
+        " Grad123 ",
+        "123e4567-e89b-42d3-a456-426614174000",
+    ]
     exams = pd.DataFrame(
         {
             "snr": ["Exa1234", *invalid],
@@ -107,7 +114,7 @@ def test_hoeyeste_filters_invalid_snr_from_exams_and_completions(
         "avslutta_fullfoert",
         pd.DataFrame(
             {
-                "snr": [" Grad123 ", *invalid],
+                "snr": ["Grad123", *invalid],
                 "nus2000": "611101",
                 "utd_skoleaar_start": "2025",
                 "utd_aktivitet_slutt": pd.Timestamp("2026-06-01"),
@@ -124,7 +131,7 @@ def test_hoeyeste_filters_invalid_snr_from_exams_and_completions(
 
     assert NudbData("eksamen_hoeyeste").df()["snr"].tolist() == ["Exa1234"]
     for name in ("eksamen_avslutta_hoeyeste", "utd_hoeyeste", "utd_hoeyeste_last"):
-        assert sorted(NudbData(name).df()["snr"]) == [" Grad123 ", "Exa1234"]
+        assert sorted(NudbData(name).df()["snr"]) == ["Exa1234", "Grad123"]
 
 
 def test_parental_education_uses_completion_and_exam_records(
