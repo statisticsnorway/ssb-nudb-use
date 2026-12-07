@@ -27,7 +27,7 @@ def _generate_utd_hoeyeste_last_view(
         FROM
             {utd_hoyeste_view.alias}
         WHERE
-            LENGTH(snr) = 7
+            SNR_MRK(snr)
     )
 
     WHERE
@@ -73,6 +73,8 @@ def _generate_utd_hoeyeste_view(
                 nudb_dataset_id
             FROM
                 {eksamen_avslutta_hoeyeste.alias}
+            WHERE
+                SNR_MRK(snr)
         ),
 
         T1 AS (

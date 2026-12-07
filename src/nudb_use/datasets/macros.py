@@ -8,6 +8,12 @@ _UHNUS = ["6", "7", "8"]
 _DATE_WIDTH = 8
 _MAX_DATE = "9" * _DATE_WIDTH
 _MIN_DATE = "0" * _DATE_WIDTH
+# Match the whitespace removed by Python's str.strip() in the snr_mrk derive.
+_SNR_WHITESPACE = (
+    "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
 
 # hope we always only have one (allowed) width/length per variable
 _WIDTH_UH_INSTITUSJON_ID = settings.variables.uh_institusjon_id.length[0]  # type: ignore
@@ -15,6 +21,10 @@ _WIDTH_UTD_UTDANNINGSTYPE = settings.variables.utd_utdanningstype.length[0]  # t
 _WIDTH_UTD_HENDELSE_ID = 17  # defined here to avoid circular import
 
 _DUCKDB_MACROS = f"""
+
+{_MACRO} SNR_MRK(snr) AS
+    COALESCE(REGEXP_FULL_MATCH(TRIM(snr, '{_SNR_WHITESPACE}'), '[A-Za-z0-9]{{7}}'), FALSE);
+
 
 {_MACRO} PREP_NUS2000(nus2000) AS
     COALESCE(nus2000, '999999');

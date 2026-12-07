@@ -92,6 +92,18 @@ def test_baked_source_changes_with_options(
     assert NudbData(name).input_paths == [new_published]
 
 
+def test_baked_hoeyeste_filters_invalid_snr(baked_mounts: tuple[Path, Path]) -> None:
+    _, external = baked_mounts
+    path = external / "klargjorte-data" / "bakt" / "utd-hoeyeste_p2026-01-01_v1.parquet"
+    pd.DataFrame(
+        {"snr": ["Ab12cD3", " Ab12cD3 ", None, "", "Ab12-34", "12345678"]}
+    ).to_parquet(path, index=False)
+
+    highest = NudbData("utd_hoeyeste")
+    assert highest.is_baked
+    assert sorted(highest.df()["snr"]) == [" Ab12cD3 ", "Ab12cD3"]
+
+
 @pytest.mark.parametrize("name", ["utd_hoeyeste", "utd_foreldres_utdnivaa"])
 def test_baked_writer_and_required_source(
     baked_mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, name: str
