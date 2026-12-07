@@ -26,6 +26,7 @@ from nudb_use.nudb_logger import logger
 from nudb_use.paths.paths_baked import _BakedDatasetNotFoundError
 from nudb_use.paths.paths_baked import _get_latest_path_baked_data
 from nudb_use.paths.paths_baked import _next_baked_path
+from nudb_use.paths.paths_baked import _previous_baked_metadata
 
 JOIN_TYPES = {"left", "right", "inner", "cross", "full", "outer", "self"}
 
@@ -591,18 +592,27 @@ QUERY:
         else:
             return None
 
-    def _bake(self, v0: bool = False, copy_metadata: bool = False) -> None:
+    def _bake(
+        self,
+        v0: bool = False,
+        copy_metadata: bool = True,
+        *,
+        overwrite_from_metadata_systems: bool = False,
+        use_vardef: bool = True,
+    ) -> None:
         """Bake NUDB dataset. For team members only!"""
-        if copy_metadata:
-            raise NotImplementedError("copy_metadata argument is not implemented yet!")
-
         path = _next_baked_path(self.name, datetime.date.today(), v0=v0)
         logger.info(f"Writing baked data to {path}")
         _write_baked_parquet(self.sql(), path, self.name)
 
         logger.info("Writing metadata from config")
-        meta = initial_datadoc_from_nudb_config(path)
-        meta.write_metadata_document()
+        previous = _previous_baked_metadata(self.name, path) if copy_metadata else None
+        initial_datadoc_from_nudb_config(
+            path,
+            previous_metadata_path=previous,
+            overwrite_from_metadata_systems=overwrite_from_metadata_systems,
+            use_vardef=use_vardef,
+        )
 
 
 def _current_baked_options(name: str) -> tuple[bool, bool] | None:
