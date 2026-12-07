@@ -41,9 +41,7 @@ def _derive_doc_overview(name: str, overview: str) -> str:
         return overview
 
     if metadata.derived_uses_datasets and metadata.derived_join_keys == ["snr"]:
-        overview = (
-            "This is a person variable. It uses NUDB datasets to find values per person by ``snr``."
-        )
+        overview = "This is a person variable. It uses NUDB datasets to find values per person by ``snr``."
 
     config_fields = (
         ("Source datasets", metadata.derived_uses_datasets),
