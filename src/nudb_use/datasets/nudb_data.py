@@ -18,11 +18,11 @@ from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
 from nudb_use.datasets.utils import _default_alias_from_name
 from nudb_use.datasets.utils import _nudb_data_select_all
-from nudb_use.metadata.nudb_config.datadoc_from_config import (
-    initial_datadoc_from_nudb_config,
-)
+from nudb_use.metadata.nudb_config.datadoc_from_config import _initialize_datadoc
+from nudb_use.metadata.nudb_config.datadoc_from_config import _parse_version_description
 from nudb_use.nudb_logger import LoggerStack
 from nudb_use.nudb_logger import logger
+from nudb_use.paths.path_utils import metadatapath_from_path
 from nudb_use.paths.paths_baked import _BakedDatasetNotFoundError
 from nudb_use.paths.paths_baked import _get_latest_path_baked_data
 from nudb_use.paths.paths_baked import _next_baked_path
@@ -597,19 +597,46 @@ QUERY:
         v0: bool = False,
         copy_metadata: bool = True,
         *,
+        version_description: str | dict[str, str] | None = None,
         overwrite_from_metadata_systems: bool = False,
         use_vardef: bool = True,
     ) -> None:
-        """Bake NUDB dataset. For team members only!"""
+        """Bake a NUDB dataset with a version description for the new version.
+
+        Args:
+            v0: Write the pre-publishing version, overwriting it if present.
+            copy_metadata: Use the previous version's Datadoc as starting metadata.
+            version_description: Bokmål text or a dictionary with Bokmål (nb) and
+                optional English (en) and Nynorsk (nn) entries. An overwritten v0
+                retains the description in its existing sidecar.
+            overwrite_from_metadata_systems: Replace populated Datadoc fields
+                or translations when new values are available.
+            use_vardef: Retrieve variable definitions from Vardef.
+        """
         path = _next_baked_path(self.name, datetime.date.today(), v0=v0)
+        preserve_version_description = (
+            v0 and path.is_file() and metadatapath_from_path(path).is_file()
+        )
+        description = (
+            None
+            if preserve_version_description
+            else _parse_version_description(version_description)
+        )
         logger.info(f"Writing baked data to {path}")
         _write_baked_parquet(self.sql(), path, self.name)
 
         logger.info("Writing metadata from config")
-        previous = _previous_baked_metadata(self.name, path) if copy_metadata else None
-        initial_datadoc_from_nudb_config(
+        previous = (
+            _previous_baked_metadata(self.name, path, warn_if_missing=copy_metadata)
+            if copy_metadata or description is not None
+            else None
+        )
+        _initialize_datadoc(
             path,
             previous_metadata_path=previous,
+            version_description=description,
+            preserve_version_description=preserve_version_description,
+            copy_metadata=copy_metadata,
             overwrite_from_metadata_systems=overwrite_from_metadata_systems,
             use_vardef=use_vardef,
         )
