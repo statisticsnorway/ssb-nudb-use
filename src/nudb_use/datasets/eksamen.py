@@ -132,6 +132,7 @@ def _generate_eksamen_hoeyeste_view(
             T1.nus2000 = T2.nus2000
 
         WHERE
+            SNR_MRK(T1.snr) AND
             NOT uh_eksamen_ergjentak AND
             uh_eksamen_studpoeng > 0 AND
             uh_eksamen_studpoeng IS NOT NULL AND
@@ -241,6 +242,8 @@ def _generate_eksamen_avslutta_hoeyeste_view(
                 utd_hendelse_id
             FROM
                 {NudbData("eksamen_hoeyeste").alias}
+            WHERE
+                SNR_MRK(snr)
         ) UNION ALL BY NAME (
             SELECT
                 snr,
@@ -257,7 +260,7 @@ def _generate_eksamen_avslutta_hoeyeste_view(
             FROM
                 {NudbData("avslutta_fullfoert").alias}
             WHERE
-                utd_fullfoertkode == '8'
+                utd_fullfoertkode == '8' AND SNR_MRK(snr)
         )
 
     """

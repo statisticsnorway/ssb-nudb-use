@@ -2,6 +2,14 @@ nudb\_use.metadata.nudb\_config package
 =======================================
 
 
+nudb\_use.metadata.nudb\_config.datadoc\_from\_config module
+------------------------------------------------------------
+
+.. automodule:: nudb_use.metadata.nudb_config.datadoc_from_config
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 nudb\_use.metadata.nudb\_config.find\_var\_missing module
 ---------------------------------------------------------
 
