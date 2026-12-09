@@ -30,7 +30,9 @@ def _period_and_version(path: Path) -> tuple[date, int] | None:
     return None
 
 
-def _previous_baked_metadata(name: str, target: Path) -> Path | None:
+def _previous_baked_metadata(
+    name: str, target: Path, *, warn_if_missing: bool = True
+) -> Path | None:
     target_order = _period_and_version(target)
     if target_order is None:
         logger.warning(f"Unable to determine the period and version of {target}")
@@ -56,8 +58,11 @@ def _previous_baked_metadata(name: str, target: Path) -> Path | None:
     if candidates:
         return max(candidates.items(), key=lambda candidate: candidate[1])[0]
 
-    searched = ", ".join(str(root / glob) for root, glob in searches)
-    logger.warning(f"No previous Datadoc sidecar for {target}. Searched {searched}.")
+    if warn_if_missing:
+        searched = ", ".join(str(root / glob) for root, glob in searches)
+        logger.warning(
+            f"No previous Datadoc sidecar for {target}. Searched {searched}."
+        )
     return None
 
 

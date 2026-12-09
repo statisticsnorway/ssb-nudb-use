@@ -5,11 +5,13 @@ from pathlib import Path
 import duckdb as db
 import pandas as pd
 import pytest
+from dapla_metadata.datasets.core import Datadoc
 from nudb_config import settings
 
 from nudb_use.datasets import NudbData
 from nudb_use.datasets import reset_nudb_database
 from nudb_use.datasets.nudb_database import nudb_database
+from nudb_use.metadata import initial_datadoc_from_nudb_config
 from nudb_use.paths import latest
 from nudb_use.paths.path_utils import metadatapath_from_path
 from nudb_use.paths.paths_baked import _previous_baked_metadata
@@ -107,7 +109,10 @@ def test_baked_hoeyeste_filters_invalid_snr(baked_mounts: tuple[Path, Path]) -> 
 
 @pytest.mark.parametrize("name", ["utd_hoeyeste", "utd_foreldres_utdnivaa"])
 def test_baked_writer_and_required_source(
-    baked_mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, name: str
+    baked_mounts: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    name: str,
 ) -> None:
     internal, external = baked_mounts
     stem = name.replace("_", "-")
@@ -126,7 +131,10 @@ def test_baked_writer_and_required_source(
     assert "baked_data_use=False" in message
     assert name not in nudb_database._datasets
 
-    _write_baked(internal, f"{stem}_p2025-01-01_v0", 0)
+    older_draft = _write_baked(internal, f"{stem}_p2025-01-01_v0", 0)
+    initial_datadoc_from_nudb_config(
+        older_draft, version_description="Tidligere utkast", use_vardef=False
+    )
     with pytest.raises(FileNotFoundError, match="Only version 0 matched"):
         NudbData(name)
 
@@ -140,17 +148,51 @@ def test_baked_writer_and_required_source(
         derived.join(name)
     monkeypatch.setattr(settings.options, "baked_data_use", False)
 
-    derived._bake(v0=True)
+    derived._bake(v0=True, version_description="Før publisering")
     draft = internal / "klargjorte-data" / "bakt" / f"{stem}_p{date.today()}_v0.parquet"
     assert draft.is_file()
-    assert metadatapath_from_path(draft).is_file()
+    draft_sidecar = metadatapath_from_path(draft)
+    draft_description = Datadoc(
+        metadata_document_path=draft_sidecar
+    ).dataset.version_description
+    assert draft_description is not None
+    assert draft_description.model_dump() == [
+        {"languageCode": "nb", "languageText": "Før publisering"}
+    ]
+
+    derived._bake(version_description={"nb": "Publisert", "en": "Published"})
+    first_published_sidecar = metadatapath_from_path(
+        draft.with_name(draft.name.replace("_v0", "_v1"))
+    )
+    first_published = Datadoc(metadata_document_path=first_published_sidecar)
+    assert first_published.dataset.version_description is not None
+    assert first_published.dataset.version_description.model_dump() == [
+        {"languageCode": "nb", "languageText": "Publisert"},
+        {"languageCode": "en", "languageText": "Published"},
+    ]
+    with caplog.at_level("WARNING"):
+        derived._bake(
+            copy_metadata=False,
+            version_description={"nb": "Publisert", "en": "Published"},
+        )
+    assert "matches the previous version" in caplog.text
+    caplog.clear()
+
     derived._bake()
-    derived._bake()
+    derived._bake(v0=True, version_description="Tidligere utkast")
+    derived._bake(v0=True, copy_metadata=False)
+    assert "matches the previous version" not in caplog.text
+    assert (
+        Datadoc(metadata_document_path=draft_sidecar).dataset.version_description
+        == draft_description
+    )
+
     expected = (
-        internal / "klargjorte-data" / "bakt" / f"{stem}_p{date.today()}_v2.parquet"
+        internal / "klargjorte-data" / "bakt" / f"{stem}_p{date.today()}_v3.parquet"
     )
     assert expected.is_file()
-    assert metadatapath_from_path(expected).is_file()
+    published = Datadoc(metadata_document_path=metadatapath_from_path(expected))
+    assert published.dataset.version_description is None
     assert not NudbData(name).is_baked
 
     monkeypatch.setattr(settings.options, "baked_data_use", True)

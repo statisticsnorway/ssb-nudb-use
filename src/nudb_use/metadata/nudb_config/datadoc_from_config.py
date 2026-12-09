@@ -31,6 +31,18 @@ _LINEAGE_LABELS = {
 }
 
 
+class _Utf8MetadataPath(Path):
+    def write_text(
+        self,
+        data: str,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> int:
+        # Datadoc reads UTF-8 but leaves the encoding implicit when writing.
+        return super().write_text(data, encoding or "utf-8", errors, newline)
+
+
 @contextmanager
 def _datadoc_logging() -> Iterator[None]:
     with _DATADOC_LOG_LOCK:
@@ -46,22 +58,24 @@ def _datadoc_logging() -> Iterator[None]:
             datadoc_logger.propagate = previous_propagate
 
 
-def _open_datadoc(path: Path, previous: str | Path | None) -> Datadoc | None:
-    if previous is not None:
-        try:
-            copied = Datadoc(
-                dataset_path=path,
-                metadata_document_path=previous,
-                errors_as_warnings=True,
-            )
-            # A failed copy can leave Datadoc pointing at the source sidecar.
-            if copied.metadata_document and Path(
-                str(copied.metadata_document)
-            ) == metadatapath_from_path(path):
-                return copied
-        except (OSError, ValueError) as error:
-            logger.warning(f"Could not copy Datadoc metadata from {previous}: {error}")
+def _copy_datadoc(path: Path, previous: str | Path) -> Datadoc | None:
+    try:
+        copied = Datadoc(
+            dataset_path=path,
+            metadata_document_path=previous,
+            errors_as_warnings=True,
+        )
+        # A failed copy can leave Datadoc pointing at the source sidecar.
+        if copied.metadata_document and Path(
+            str(copied.metadata_document)
+        ) == metadatapath_from_path(path):
+            return copied
+    except (OSError, ValueError) as error:
+        logger.warning(f"Could not copy Datadoc metadata from {previous}: {error}")
+    return None
 
+
+def _open_datadoc(path: Path) -> Datadoc | None:
     try:
         return Datadoc(dataset_path=path, errors_as_warnings=True)
     except (OSError, ValueError) as error:
@@ -281,10 +295,124 @@ def _enrich_datadoc_variables(
         )
 
 
+def _parse_version_description(
+    version_description: str | dict[str, str] | None,
+) -> model.LanguageStringType | None:
+    if version_description is None:
+        return None
+
+    descriptions = (
+        {"nb": version_description}
+        if isinstance(version_description, str)
+        else version_description
+    )
+    unsupported = descriptions.keys() - _LANGUAGES
+    if unsupported:
+        raise ValueError(
+            f"Unsupported version_description languages: {sorted(unsupported)}"
+        )
+
+    entries = [
+        {"languageCode": language, "languageText": text}
+        for language, text in descriptions.items()
+        if text.strip()
+    ]
+    if not entries:
+        return None
+    if not descriptions.get("nb", "").strip():
+        raise ValueError("version_description must include Bokmål (nb) text")
+
+    return model.LanguageStringType.model_validate(entries)
+
+
+def _description_texts(description: model.LanguageStringType) -> dict[str, str]:
+    return {
+        item.languageCode: item.languageText.strip()
+        for item in description.root or []
+        if item.languageCode and item.languageText and item.languageText.strip()
+    }
+
+
+def _warn_if_description_repeated(
+    path: Path,
+    previous_metadata_path: str | Path,
+    description: dict[str, str],
+    previous_metadata: Datadoc | None,
+    *,
+    copy_metadata: bool,
+) -> None:
+    previous_path = Path(previous_metadata_path)
+    if previous_path.absolute() == metadatapath_from_path(path).absolute() or (
+        path.stem.endswith("_v0") and previous_path.stem.endswith("_v0__DOC")
+    ):
+        return
+
+    if not copy_metadata:
+        try:
+            previous_metadata = Datadoc(
+                metadata_document_path=previous_path, errors_as_warnings=True
+            )
+        except (OSError, ValueError) as error:
+            logger.warning(
+                f"Could not read previous Datadoc metadata from {previous_path}: {error}"
+            )
+            return
+
+    previous = (
+        previous_metadata.dataset.version_description
+        if previous_metadata is not None
+        else None
+    )
+    if previous is not None and _description_texts(previous) == description:
+        logger.warning(
+            f"The version_description for {path} matches the previous version in "
+            f"{previous_path}. Add a description for this version."
+        )
+
+
+def _log_version_description(
+    path: Path,
+    version_description: model.LanguageStringType | None,
+    previous_metadata_path: str | Path | None,
+    copied: Datadoc | None,
+    *,
+    copy_metadata: bool,
+) -> None:
+    if version_description is None:
+        logger.warning(f"No version_description supplied for {path}")
+        return
+
+    texts = _description_texts(version_description)
+    if previous_metadata_path is not None:
+        _warn_if_description_repeated(
+            path, previous_metadata_path, texts, copied, copy_metadata=copy_metadata
+        )
+    if "en" not in texts:
+        logger.warning(
+            f"Consider adding English (en) to version_description for {path}"
+        )
+    elif "nn" not in texts:
+        logger.info(f"Consider adding Nynorsk (nn) to version_description for {path}")
+
+
+def _write_datadoc(meta: Datadoc, path: Path) -> None:
+    metadata_document = meta.metadata_document
+    if metadata_document is not None:
+        # The Datadoc writer only calls write_text on this local path.
+        meta.metadata_document = _Utf8MetadataPath(str(metadata_document))  # type: ignore[assignment]
+    try:
+        meta.write_metadata_document()
+    except (OSError, ValueError) as error:
+        logger.warning(f"Could not write Datadoc for {path}: {error}")
+    finally:
+        meta.metadata_document = metadata_document
+
+
 def initial_datadoc_from_nudb_config(
     path: str | Path,
     *,
     previous_metadata_path: str | Path | None = None,
+    version_description: str | dict[str, str] | None = None,
     use_vardef: bool = True,
     overwrite_from_metadata_systems: bool = False,
     write: bool = True,
@@ -294,6 +422,10 @@ def initial_datadoc_from_nudb_config(
     Args:
         path: Location of the dataset to document.
         previous_metadata_path: Optional sidecar to use as starting metadata.
+        version_description: Bokmål text or a dictionary with Bokmål (nb) and
+            optional English (en) and Nynorsk (nn) entries. A translation requires
+            nonblank Bokmål text. Omission clears the field. Reusing the previous
+            version's description logs a warning, except between v0 files.
         use_vardef: Retrieve variable definitions from Vardef.
         overwrite_from_metadata_systems: Replace populated fields or translations when new values are available.
         write: Save the resulting sidecar to disk.
@@ -301,12 +433,56 @@ def initial_datadoc_from_nudb_config(
     Returns:
         Datadoc | None: The enriched object, or None if initialization failed.
             A write failure is logged and the object is still returned.
+
     """
-    path = Path(path)
+    return _initialize_datadoc(
+        Path(path),
+        previous_metadata_path=previous_metadata_path,
+        version_description=_parse_version_description(version_description),
+        use_vardef=use_vardef,
+        overwrite_from_metadata_systems=overwrite_from_metadata_systems,
+        write=write,
+    )
+
+
+def _initialize_datadoc(
+    path: Path,
+    *,
+    previous_metadata_path: str | Path | None,
+    version_description: model.LanguageStringType | None,
+    use_vardef: bool,
+    overwrite_from_metadata_systems: bool,
+    write: bool = True,
+    preserve_version_description: bool = False,
+    copy_metadata: bool = True,
+) -> Datadoc | None:
     with _datadoc_logging():
-        meta = _open_datadoc(path, previous_metadata_path)
+        copied = (
+            _copy_datadoc(path, previous_metadata_path)
+            if copy_metadata and previous_metadata_path is not None
+            else None
+        )
+        meta = copied if copied is not None else _open_datadoc(path)
         if meta is None:
             return None
+
+        if preserve_version_description:
+            if copied is not None:
+                existing = _open_datadoc(path)
+                meta.dataset.version_description = (
+                    existing.dataset.version_description
+                    if existing is not None
+                    else None
+                )
+        else:
+            _log_version_description(
+                path,
+                version_description,
+                previous_metadata_path,
+                copied,
+                copy_metadata=copy_metadata,
+            )
+            meta.dataset.version_description = version_description
 
         _enrich_datadoc_variables(
             meta,
@@ -315,9 +491,6 @@ def initial_datadoc_from_nudb_config(
         )
 
         if write:
-            try:
-                meta.write_metadata_document()
-            except (OSError, ValueError) as error:
-                logger.warning(f"Could not write Datadoc for {path}: {error}")
+            _write_datadoc(meta, path)
 
     return meta

@@ -26,6 +26,132 @@ def _texts(field: BaseModel | None) -> dict[str, str | None]:
     return {entry["languageCode"]: entry["languageText"] for entry in entries or []}
 
 
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        (None, {}),
+        ("  ", {}),
+        ("Ny versjon", {"nb": "Ny versjon"}),
+        ({"nb": "Ny versjon"}, {"nb": "Ny versjon"}),
+        (
+            {"nb": "Ny versjon", "en": "New version"},
+            {"nb": "Ny versjon", "en": "New version"},
+        ),
+        (
+            {"nb": "Ny versjon", "nn": "Ny utgåve", "en": "New version"},
+            {"nb": "Ny versjon", "nn": "Ny utgåve", "en": "New version"},
+        ),
+    ],
+)
+def test_parse_version_description(
+    description: str | dict[str, str] | None, expected: dict[str, str]
+) -> None:
+    result = datadoc_from_config._parse_version_description(description)
+    if not expected:
+        assert result is None
+        return
+
+    assert isinstance(result, model.LanguageStringType)
+    assert result.root is not None
+    assert all(isinstance(item, model.LanguageStringTypeItem) for item in result.root)
+    assert _texts(result) == expected
+
+
+@pytest.mark.parametrize(
+    ("description", "message"),
+    [
+        ({"nn": "Ny utgåve"}, "must include Bokmål"),
+        ({"nb": " ", "en": "New version"}, "must include Bokmål"),
+        ({"nb": "Ny versjon", "xx": "New version"}, "Unsupported version_description"),
+    ],
+)
+def test_parse_version_description_rejects_invalid_languages(
+    description: dict[str, str], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        datadoc_from_config._parse_version_description(description)
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        (None, [("WARNING", "No version_description supplied")]),
+        (
+            "Ny versjon",
+            [("WARNING", "Consider adding English (en) to version_description")],
+        ),
+        (
+            {"nb": "Ny versjon", "en": "New version"},
+            [("INFO", "Consider adding Nynorsk (nn) to version_description")],
+        ),
+        ({"nb": "Ny versjon", "nn": "Ny utgåve", "en": "New version"}, []),
+    ],
+)
+def test_version_description_logging(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    description: str | dict[str, str] | None,
+    expected: list[tuple[str, str]],
+) -> None:
+    target = tmp_path / "dept-data_p2026_v1.parquet"
+    pd.DataFrame({"local": ["value"]}).to_parquet(target, index=False)
+
+    initial_datadoc_from_nudb_config(
+        target, version_description=description, use_vardef=False, write=False
+    )
+
+    assert [
+        (record.levelname, record.getMessage().split(" for ", 1)[0])
+        for record in caplog.records
+        if "version_description" in record.getMessage()
+    ] == expected
+
+
+@pytest.mark.parametrize(
+    ("previous_version", "new_version", "new_english", "warns"),
+    [
+        (1, 2, " Same description ", True),
+        (1, 2, "Updated description", False),
+        (0, 0, "Same description", False),
+        (0, 1, "Same description", True),
+    ],
+)
+def test_warns_when_version_description_matches_previous_version(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    previous_version: int,
+    new_version: int,
+    new_english: str,
+    warns: bool,
+) -> None:
+    previous = tmp_path / f"dept-data_p2025_v{previous_version}.parquet"
+    target = tmp_path / f"dept-data_p2026_v{new_version}.parquet"
+    for path in (previous, target):
+        pd.DataFrame({"local": ["value"]}).to_parquet(path, index=False)
+    initial_datadoc_from_nudb_config(
+        previous,
+        version_description={"nb": "Samme beskrivelse", "en": "Same description"},
+        use_vardef=False,
+    )
+
+    new_description = {"en": new_english, "nb": "Samme beskrivelse"}
+    meta = initial_datadoc_from_nudb_config(
+        target,
+        previous_metadata_path=metadatapath_from_path(previous),
+        version_description=new_description,
+        use_vardef=False,
+        write=False,
+    )
+
+    assert meta is not None
+    assert _texts(meta.dataset.version_description) == new_description
+    assert warns == any(
+        "matches the previous version" in record.getMessage()
+        for record in caplog.records
+        if record.levelname == "WARNING"
+    )
+
+
 def test_copy_and_enrich_datadoc(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -34,7 +160,12 @@ def test_copy_and_enrich_datadoc(
     pd.DataFrame({"local": ["ab"], "removed": [1]}).to_parquet(previous, index=False)
     pd.DataFrame({"local": ["ab"], "added": ["abc"]}).to_parquet(target, index=False)
 
-    old = initial_datadoc_from_nudb_config(previous, use_vardef=False, write=False)
+    old = initial_datadoc_from_nudb_config(
+        previous,
+        version_description={"nb": "Forrige versjon", "en": "Previous version"},
+        use_vardef=False,
+        write=False,
+    )
     assert old is not None
     old.variables_lookup["local"].comment = model.LanguageStringType.model_validate(
         [{"languageCode": "nb", "languageText": "  Reviewed comment  "}]
@@ -69,9 +200,12 @@ def test_copy_and_enrich_datadoc(
     monkeypatch.setattr(Vardef, "get_variable_definition_by_id", lookup)
 
     meta = initial_datadoc_from_nudb_config(
-        target, previous_metadata_path=previous_sidecar
+        target,
+        previous_metadata_path=previous_sidecar,
+        version_description="Ny versjon",
     )
     assert meta is not None
+    assert _texts(meta.dataset.version_description) == {"nb": "Ny versjon"}
     assert set(meta.variables_lookup) == {"local", "added"}
     variable = meta.variables_lookup["local"]
     texts = _texts(variable.comment)
@@ -91,11 +225,14 @@ def test_copy_and_enrich_datadoc(
     lookup.assert_called_once_with("shared-id")
     target_sidecar = metadatapath_from_path(target)
     assert target_sidecar.is_file()
+    saved = Datadoc(metadata_document_path=target_sidecar)
+    assert _texts(saved.dataset.version_description) == {"nb": "Ny versjon"}
     assert previous_sidecar.read_bytes() == original
     written = target_sidecar.read_bytes()
 
     repeated = initial_datadoc_from_nudb_config(target, write=False)
     assert repeated is not None
+    assert not _texts(repeated.dataset.version_description)
     assert _texts(repeated.variables_lookup["local"].comment) == texts
     overwritten = initial_datadoc_from_nudb_config(
         target, overwrite_from_metadata_systems=True, write=False
