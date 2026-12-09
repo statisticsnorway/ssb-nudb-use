@@ -8,6 +8,7 @@ _UHNUS = ["6", "7", "8"]
 _DATE_WIDTH = 8
 _MAX_DATE = "9" * _DATE_WIDTH
 _MIN_DATE = "0" * _DATE_WIDTH
+_SNR_REGEX = "[A-Za-z0-9]{7}"
 
 # hope we always only have one (allowed) width/length per variable
 _WIDTH_UH_INSTITUSJON_ID = settings.variables.uh_institusjon_id.length[0]  # type: ignore
@@ -15,6 +16,10 @@ _WIDTH_UTD_UTDANNINGSTYPE = settings.variables.utd_utdanningstype.length[0]  # t
 _WIDTH_UTD_HENDELSE_ID = 17  # defined here to avoid circular import
 
 _DUCKDB_MACROS = f"""
+
+{_MACRO} SNR_MRK(snr) AS
+    COALESCE(REGEXP_FULL_MATCH(snr, '{_SNR_REGEX}'), FALSE);
+
 
 {_MACRO} PREP_NUS2000(nus2000) AS
     COALESCE(nus2000, '999999');

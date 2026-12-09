@@ -26,6 +26,14 @@ nudb\_use.paths.path\_utils module
    :show-inheritance:
    :undoc-members:
 
+nudb\_use.paths.paths\_baked module
+-----------------------------------
+
+.. automodule:: nudb_use.paths.paths_baked
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 nudb\_use.paths.paths\_validate module
 --------------------------------------
 

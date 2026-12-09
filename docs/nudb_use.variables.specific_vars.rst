@@ -25,3 +25,11 @@ nudb\_use.variables.specific\_vars.snr module
    :members:
    :show-inheritance:
    :undoc-members:
+
+nudb\_use.variables.specific\_vars.utd\_hendelse\_id module
+-----------------------------------------------------------
+
+.. automodule:: nudb_use.variables.specific_vars.utd_hendelse_id
+   :members:
+   :show-inheritance:
+   :undoc-members:

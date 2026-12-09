@@ -73,6 +73,67 @@ def test_hoeyeste_retains_provenance_of_selected_event(database: _NudbDatabase) 
     ]
 
 
+def test_hoeyeste_filters_invalid_snr_from_exams_and_completions(
+    database: _NudbDatabase,
+) -> None:
+    invalid = [
+        None,
+        "",
+        "123456",
+        "123-567",
+        " Grad123 ",
+        "123e4567-e89b-42d3-a456-426614174000",
+    ]
+    exams = pd.DataFrame(
+        {
+            "snr": ["Exa1234", *invalid],
+            "nus2000": "611101",
+            "utd_skoleaar_start": "2025",
+            "uh_eksamen_dato": pd.Timestamp("2026-06-01"),
+            "uh_eksamen_studpoeng": 120,
+            "uh_eksamen_ergjentak": False,
+            "utd_datakilde": "04",
+            "nudb_dataset_id": "exam",
+            "utd_hendelse_id": 1,
+        }
+    )
+    _input(database, "eksamen_aggregated", exams)
+    _input(
+        database,
+        "nuskat",
+        pd.DataFrame(
+            {
+                "nus2000": ["611101"],
+                "utd_klassetrinn_lav_nus": ["16"],
+                "uh_gruppering_nus": ["99"],
+            }
+        ),
+    )
+    _input(
+        database,
+        "avslutta_fullfoert",
+        pd.DataFrame(
+            {
+                "snr": ["Grad123", *invalid],
+                "nus2000": "611101",
+                "utd_skoleaar_start": "2025",
+                "utd_aktivitet_slutt": pd.Timestamp("2026-06-01"),
+                "utd_klassetrinn": "16",
+                "utd_fullfoertkode": "8",
+                "uh_gruppering_nus": "99",
+                "utd_datakilde": "04",
+                "utd_studieland": "000",
+                "nudb_dataset_id": "completion",
+                "utd_hendelse_id": 2,
+            }
+        ),
+    )
+
+    assert NudbData("eksamen_hoeyeste").df()["snr"].tolist() == ["Exa1234"]
+    for name in ("eksamen_avslutta_hoeyeste", "utd_hoeyeste", "utd_hoeyeste_last"):
+        assert sorted(NudbData(name).df()["snr"]) == ["Exa1234", "Grad123"]
+
+
 def test_parental_education_uses_completion_and_exam_records(
     database: _NudbDatabase,
 ) -> None:

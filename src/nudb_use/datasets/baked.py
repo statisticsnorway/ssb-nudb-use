@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
 from nudb_use.datasets.utils import _default_alias_from_name
 from nudb_use.datasets.utils import _nudb_data_select_all
+from nudb_use.datasets.utils import _parquet_columns
 from nudb_use.metadata.nudb_config.map_get_dtypes import DTYPE_MAPPINGS_PANDAS
 from nudb_use.metadata.nudb_config.map_get_dtypes import INTEGER_DTYPE_NAME
 from nudb_use.metadata.nudb_config.map_get_dtypes import STRING_DTYPE_NAME
@@ -70,6 +71,9 @@ def _generate_baked_dataset_view(
     columns = _nudb_data_select_all(
         path, connection, name, exclude=("__index_level_0__",)
     )
+    snr_filter = ""
+    if name.endswith("_hoeyeste") and "snr" in _parquet_columns(path, connection):
+        snr_filter = "WHERE SNR_MRK(snr)"
     query = f"""
         CREATE OR REPLACE VIEW
             {alias} AS
@@ -77,6 +81,7 @@ def _generate_baked_dataset_view(
             {columns}
         FROM
             {_nudb_read_parquet(path, alias)}
+        {snr_filter}
     """
 
     connection.sql(query)

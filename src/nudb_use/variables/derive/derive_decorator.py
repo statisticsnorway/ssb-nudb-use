@@ -35,6 +35,26 @@ def _indent_string(string: str, indent: str, first_line: bool = True) -> str:
     return string.replace("\n", "\n" + indent)
 
 
+def _derive_doc_overview(name: str, overview: str) -> str:
+    metadata = settings.variables.get(name)
+    if metadata is None:
+        return overview
+
+    if metadata.derived_uses_datasets and metadata.derived_join_keys == ["snr"]:
+        overview = "This is a person variable. It uses NUDB datasets to find values per person by ``snr``."
+
+    config_fields = (
+        ("Source datasets", metadata.derived_uses_datasets),
+        ("Prerequisite variables", metadata.derived_from),
+        ("Join keys", metadata.derived_join_keys),
+    )
+    lines = [overview, ""]
+    for label, names in config_fields:
+        values = ", ".join(f"``{value}``" for value in (names or []))
+        lines.append(f"- {label} — {values or 'None configured'}")
+    return "\n".join(lines)
+
+
 def get_derive_function(varname: str) -> Callable[..., pd.DataFrame] | None:
     """Return the derive function for a variable if it exists.
 
@@ -288,9 +308,17 @@ def wrap_derive(
 
     wrapper.__name__ = basefunc.__name__
     docstring = basefunc.__doc__ or ""
+    overview = _derive_doc_overview(
+        name,
+        "This derive requires the columns listed in ``derived_from``. Supply them in the input\n"
+        "dataframe, or provide the inputs needed to derive any missing prerequisites.\n"
+        "The result may have multiple rows per ``snr`` and require aggregation before a person-level join.",
+    )
     wrapper.__doc__ = f"""
+{_indent_string(overview, indent="            ")}
+
             Args:
-                df: Dataframe that should contain prerequisites listed in {derived_from}.
+                df: Dataframe supplying the prerequisite columns.
                 priority: 'old' keeps existing {name} values when present, 'new' prefers freshly derived values.
                 raise_errors: Raise errors by default; False logs failures and continues, including for prerequisites.
 
@@ -357,15 +385,24 @@ def wrap_derive_join_all_data(
 
     subfunc.__name__ = basefunc.__name__
     docstring = basefunc.__doc__ or ""
+    overview = _derive_doc_overview(
+        name,
+        "This derive loads the NUDB datasets configured in ``derived_uses_datasets``\n"
+        "and matches values using the columns configured in ``derived_join_keys``.",
+    )
     subfunc.__doc__ = f"""
+{_indent_string(overview, indent="            ")}
+
             Args:
-                df: Dataframe that we should merge the variable data onto.
+                df: Dataframe containing the configured join keys. Pass None to derive
+                    from the configured source datasets without filtering by input keys.
                 priority: 'old' keeps existing {name} values when present, 'new' prefers freshly derived values.
                 temp_col_renames: Temporary source-to-prerequisite rename mapping passed through to `wrap_derive`.
                 raise_errors: Raise errors by default; False logs derivation and join failures and continues.
 
             Returns:
-                pd.DataFrame: The dataframe with {name} added/updated.
+                pd.DataFrame: The input dataframe with {name} added/updated,
+                    or the derived source data if df is None.
 
             Base Function Documentation:
 {_indent_string(docstring, indent = '                ')}

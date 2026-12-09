@@ -1,48 +1,6 @@
 nudb\_use.variables.derive package
 ==================================
 
-Derive several variables by column name::
-
-    from nudb_use.variables import derive
-
-    df = df.pipe(
-        derive.derive_variables,
-        ["utd_erutland", "utd_skoleaar_slutt"],
-        priority="old",
-    )
-
-The functions run in the supplied order, deriving missing prerequisites through
-the existing wrappers. Unknown names are logged and skipped; pass
-``raise_errors=True`` to raise errors instead.
-
-Derive the variables configured as relevant for a dataset with a dataframe pipe::
-
-    from nudb_use.datasets import NudbData
-    from nudb_use.variables import derive
-
-    df = (
-        NudbData("avslutta")
-        .select("fnr", "utd_slutt")
-        .df()
-        .pipe(derive.pipe_all_relevant_variables_dataset, "avslutta")
-    )
-
-The helper selects variables whose ``derived_relevant_datasets`` contains the
-dataset name, then applies their derive functions in configuration order.
-Existing derive wrappers handle prerequisites. Variables without a registered
-derive function are logged and skipped.
-
-.. autofunction:: nudb_use.variables.derive.pipe_all_relevant_variables_dataset
-
-To inspect the configured variable names before deriving them::
-
-    variable_names = derive.get_relevant_variable_names_dataset("avslutta")
-
-Names are returned in configuration order, including variables without a
-registered derive function.
-
-.. autofunction:: nudb_use.variables.derive.get_relevant_variable_names_dataset
-
 
 nudb\_use.variables.derive.all\_data\_helpers module
 ----------------------------------------------------
@@ -152,6 +110,14 @@ nudb\_use.variables.derive.registrert\_foerste module
 -----------------------------------------------------
 
 .. automodule:: nudb_use.variables.derive.registrert_foerste
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+nudb\_use.variables.derive.relevant\_variables module
+-----------------------------------------------------
+
+.. automodule:: nudb_use.variables.derive.relevant_variables
    :members:
    :show-inheritance:
    :undoc-members:
