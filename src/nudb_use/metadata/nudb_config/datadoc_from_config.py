@@ -370,6 +370,44 @@ def _warn_if_description_repeated(
         )
 
 
+def _log_version_description(
+    path: Path,
+    version_description: model.LanguageStringType | None,
+    previous_metadata_path: str | Path | None,
+    copied: Datadoc | None,
+    *,
+    copy_metadata: bool,
+) -> None:
+    if version_description is None:
+        logger.warning(f"No version_description supplied for {path}")
+        return
+
+    texts = _description_texts(version_description)
+    if previous_metadata_path is not None:
+        _warn_if_description_repeated(
+            path, previous_metadata_path, texts, copied, copy_metadata=copy_metadata
+        )
+    if "en" not in texts:
+        logger.warning(
+            f"Consider adding English (en) to version_description for {path}"
+        )
+    elif "nn" not in texts:
+        logger.info(f"Consider adding Nynorsk (nn) to version_description for {path}")
+
+
+def _write_datadoc(meta: Datadoc, path: Path) -> None:
+    metadata_document = meta.metadata_document
+    if metadata_document is not None:
+        # The Datadoc writer only calls write_text on this local path.
+        meta.metadata_document = _Utf8MetadataPath(str(metadata_document))  # type: ignore[assignment]
+    try:
+        meta.write_metadata_document()
+    except (OSError, ValueError) as error:
+        logger.warning(f"Could not write Datadoc for {path}: {error}")
+    finally:
+        meta.metadata_document = metadata_document
+
+
 def initial_datadoc_from_nudb_config(
     path: str | Path,
     *,
@@ -437,26 +475,13 @@ def _initialize_datadoc(
                     else None
                 )
         else:
-            if version_description is None:
-                logger.warning(f"No version_description supplied for {path}")
-            else:
-                texts = _description_texts(version_description)
-                if previous_metadata_path is not None:
-                    _warn_if_description_repeated(
-                        path,
-                        previous_metadata_path,
-                        texts,
-                        copied,
-                        copy_metadata=copy_metadata,
-                    )
-                if "en" not in texts:
-                    logger.warning(
-                        f"Consider adding English (en) to version_description for {path}"
-                    )
-                elif "nn" not in texts:
-                    logger.info(
-                        f"Consider adding Nynorsk (nn) to version_description for {path}"
-                    )
+            _log_version_description(
+                path,
+                version_description,
+                previous_metadata_path,
+                copied,
+                copy_metadata=copy_metadata,
+            )
             meta.dataset.version_description = version_description
 
         _enrich_datadoc_variables(
@@ -466,15 +491,6 @@ def _initialize_datadoc(
         )
 
         if write:
-            metadata_document = meta.metadata_document
-            if metadata_document is not None:
-                # The Datadoc writer only calls write_text on this local path.
-                meta.metadata_document = _Utf8MetadataPath(str(metadata_document))  # type: ignore[assignment]
-            try:
-                meta.write_metadata_document()
-            except (OSError, ValueError) as error:
-                logger.warning(f"Could not write Datadoc for {path}: {error}")
-            finally:
-                meta.metadata_document = metadata_document
+            _write_datadoc(meta, path)
 
     return meta
