@@ -9,6 +9,7 @@ from nudb_config import settings
 
 from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
 from nudb_use.nudb_logger import logger
+from nudb_use.paths.path_date import _filter_paths_by_date
 from nudb_use.paths.path_parse import get_periods_from_path
 from nudb_use.variables.checks import pyarrow_columns_from_metadata
 
@@ -118,9 +119,7 @@ def _generate_bof_eierforhold_view(
     connection: db.DuckDBPyConnection,
 ) -> None:
 
-    want_cols_pre2014 = ("org_nr", "sektor")
-    paths_pre2014 = _get_all_bof_situttak_october_paths(want_cols_pre2014)
-
+    paths_pre2014 = _get_all_bof_situttak_october_paths(("org_nr", "sektor"))
     paths_post2014 = _get_all_bof_situttak_october_paths(WANT_COLS_LATEST)
     paths_pre2014 = [
         p for p in paths_pre2014 if p not in paths_post2014
@@ -699,17 +698,14 @@ def _get_all_bof_situttak_october_paths(
     )
 
     glob_pattern = settings.datasets.bof_situttak.path_glob
-    all_bof_monthly = sorted(with_bucket.glob(glob_pattern))
+    all_bof_monthly = sorted(_filter_paths_by_date(list(with_bucket.glob(glob_pattern))))
     if not all_bof_monthly:
         logger.warning(
-            f"Found no BOF files on disk for glob '{glob_pattern}' under {with_bucket}."
+            f"Found no eligible BOF files for glob '{glob_pattern}' under {with_bucket}."
         )
         return []
 
-    if want_cols is None:
-        want_cols_list: tuple[str, ...] = ("org_nr", "orgnrbed")
-    else:
-        want_cols_list = want_cols
+    want_cols_list = ("org_nr", "orgnrbed") if want_cols is None else want_cols
     all_bof_monthly_has_want_cols = [
         p
         for p in all_bof_monthly

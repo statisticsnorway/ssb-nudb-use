@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from datetime import date
+from datetime import datetime
 from pathlib import Path
 
 import duckdb as db
@@ -93,6 +94,31 @@ def test_baked_source_changes_with_options(
     monkeypatch.setattr(settings.options, "baked_data_use_v0", False)
     monkeypatch.setattr(settings.options, "baked_data_use", True)
     assert NudbData(name).input_paths == [new_published]
+
+
+def test_baked_path_cutoff_applies_at_initialization(
+    baked_mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    internal, _ = baked_mounts
+    older = _write_baked(internal, "utd-hoeyeste_p2025-01-01_v1", 1)
+    _write_baked(internal, "utd-hoeyeste_p2026-01-01_v1", 2)
+
+    monkeypatch.setattr(settings.options, "paths_max_period_date", datetime(2025, 1, 1))
+    assert NudbData("utd_hoeyeste").input_paths == [older]
+    monkeypatch.setattr(settings.options, "paths_max_period_date", None)
+    assert NudbData("utd_hoeyeste").input_paths == [older]
+
+
+def test_shared_path_cutoff_applies_at_initialization(
+    baked_mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    internal, _ = baked_mounts
+    older = _write_baked(internal, "igang_p2025-01-01_v1", 1)
+    _write_baked(internal, "igang_p2026-01-01_v1", 2)
+    monkeypatch.setattr(latest, "POSSIBLE_PATHS", [older.parent])
+
+    monkeypatch.setattr(settings.options, "paths_max_period_date", datetime(2025, 1, 1))
+    assert NudbData("igang").input_paths == [older]
 
 
 def test_baked_hoeyeste_filters_invalid_snr(baked_mounts: tuple[Path, Path]) -> None:

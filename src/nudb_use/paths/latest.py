@@ -10,6 +10,7 @@ from nudb_config.pydantic.datasets import Dataset
 
 from nudb_use.nudb_logger import LoggerStack
 from nudb_use.nudb_logger import logger
+from nudb_use.paths.path_date import _filter_paths_by_date
 
 ENV_DAPLA = "daplalab_mounted"
 ENV_BAKKE = "on_prem"
@@ -143,24 +144,20 @@ def _get_available_files(filename: str = "", filetype: str = "parquet") -> list[
         logger.info(
             f"Found relevant files locally in POSSIBLE_PATHS, not using glob from config: {files}"
         )
-        return files
-
-    # Fall back to the dataset config for external datasets that live in other teams
-    if (
+    elif (
         datameta is not None
         and not datameta.baked
         and datameta.team != settings.dapla_team
     ):
-        found_files = _glob_configured_files(_configured_dataset_globs(datameta))
-        if found_files:
-            return found_files
-        # If we are here, the file looks external, but we couldnt find it locally
-        msg = f"Either you need to get access to and mount locally the bucket {datameta.bucket} from the team {datameta.team}.\n"
-        msg += f"Or the config is missing an important value for the dataset `{filename}`, the team name: `{datameta.team}`,"
-        msg += f"the bucket name: `{datameta.bucket}` or full path glob: `/buckets/shared/{datameta.team}/{datameta.bucket}/{datameta.path_glob}`"
-        raise FileNotFoundError(msg)
+        # Fall back to the configured glob for external datasets.
+        files = _glob_configured_files(_configured_dataset_globs(datameta))
+        if not files:
+            msg = f"Either you need to get access to and mount locally the bucket {datameta.bucket} from the team {datameta.team}.\n"
+            msg += f"Or the config is missing an important value for the dataset `{filename}`, the team name: `{datameta.team}`,"
+            msg += f"the bucket name: `{datameta.bucket}` or full path glob: `/buckets/shared/{datameta.team}/{datameta.bucket}/{datameta.path_glob}`"
+            raise FileNotFoundError(msg)
 
-    return files
+    return _filter_paths_by_date(files)
 
 
 def _report_datadoc_version_description(path: Path, language: str = "nb") -> str:
@@ -237,7 +234,8 @@ def latest_shared_path(dataset_name: str = "") -> tuple[str, Path]:
     paths_dict: dict[str, Path] = paths
     if not paths_dict:
         raise KeyError(
-            f"Can't pick the latest shared path for a file you cant read: {dataset_name} - make sure you can access the file, and the bucket is mounted."
+            f"Can't pick the latest shared path for {dataset_name}. "
+            "Check file access, bucket mounts, and any configured path date limits."
         )
     last_key = max(paths_dict.keys())
     last_path = paths_dict[last_key]

@@ -54,6 +54,8 @@ class NudbData:
 
     When baked data is enabled, initialization propagates a `FileNotFoundError`
     if a dataset configured as baked has no eligible file.
+    Set `paths_max_period_date` and `paths_max_creation_date` before creating
+    the first `NudbData` instance.
 
     Args:
         name: Name of the dataset.

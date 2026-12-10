@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +122,12 @@ def test_from_parquet_force_overwrites_unattached_dataset_generator(
 
     assert dataset_name not in database._datasets
 
+    monkeypatch.setattr(
+        nudb_use.settings.options, "paths_max_period_date", datetime(1900, 1, 1)
+    )
+    monkeypatch.setattr(
+        nudb_use.settings.options, "paths_max_creation_date", datetime(1900, 1, 1)
+    )
     data = NudbData.from_parquet(parquet_path, name=dataset_name, force=True)
 
     assert data.df().to_dict("list") == {
