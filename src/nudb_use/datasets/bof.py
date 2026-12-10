@@ -698,7 +698,9 @@ def _get_all_bof_situttak_october_paths(
     )
 
     glob_pattern = settings.datasets.bof_situttak.path_glob
-    all_bof_monthly = sorted(_filter_paths_by_date(list(with_bucket.glob(glob_pattern))))
+    all_bof_monthly = sorted(
+        _filter_paths_by_date(list(with_bucket.glob(glob_pattern)))
+    )
     if not all_bof_monthly:
         logger.warning(
             f"Found no eligible BOF files for glob '{glob_pattern}' under {with_bucket}."

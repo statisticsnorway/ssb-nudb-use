@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
@@ -45,10 +47,10 @@ def test_birthtime_is_used_for_local_files(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_linux_reads_filesystem_birth_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(path_date.sys, "platform", "linux")
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(Path, "stat", Mock(return_value=SimpleNamespace(st_ctime=1)))
     monkeypatch.setattr(
-        path_date.subprocess,
+        subprocess,
         "run",
         Mock(
             return_value=SimpleNamespace(
@@ -80,7 +82,7 @@ def test_mounted_paths_use_only_gcs_creation_metadata(
     ]
     client_factory = Mock(return_value=client)
     local_date = Mock(side_effect=AssertionError("Used local timestamps on a mount"))
-    monkeypatch.setattr(path_date.storage, "Client", client_factory)
+    monkeypatch.setattr("google.cloud.storage.Client", client_factory)
     monkeypatch.setattr(path_date, "_local_creation_date", local_date)
     monkeypatch.setenv("DAPLA_ENVIRONMENT", "PROD")
     monkeypatch.setattr(settings.options, "paths_max_creation_date", cutoff)
