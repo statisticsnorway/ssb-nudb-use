@@ -3,8 +3,11 @@
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import UTC
+from datetime import date
 from datetime import datetime
+from functools import cache
 from pathlib import Path
 from pathlib import PurePosixPath
 
@@ -52,6 +55,44 @@ def _local_creation_date(path: Path) -> datetime | None:
     return None
 
 
+def _matches_period_cutoff(path: Path, max_period: date) -> bool:
+    try:
+        period = get_periods_from_path(path)
+    except ValueError:
+        period = None
+    if isinstance(period, tuple):
+        period = period[1] or period[0]
+    if period is None:
+        logger.warning(f"Could not determine the data period for {path}")
+        return False
+    return period <= max_period
+
+
+def _matches_creation_cutoff(
+    path: Path, max_created: datetime, get_client: Callable[[], storage.Client]
+) -> bool:
+    try:
+        gcs_object = _mounted_gcs_object(path)
+    except ValueError as error:
+        logger.warning(str(error))
+        return False
+
+    if gcs_object is None:
+        try:
+            created = _local_creation_date(path)
+        except FileNotFoundError:
+            created = None
+    else:
+        bucket, name = gcs_object
+        blob = get_client().bucket(bucket).get_blob(name)
+        created = blob.time_created if blob is not None else None
+
+    if created is None:
+        logger.warning(f"Could not determine the creation time for {path}")
+        return False
+    return created <= max_created
+
+
 def _filter_paths_by_date(paths: list[Path]) -> list[Path]:
     period_cutoff = settings.options.paths_max_period_date
     max_period = period_cutoff.date() if period_cutoff is not None else None
@@ -62,42 +103,13 @@ def _filter_paths_by_date(paths: list[Path]) -> list[Path]:
     if max_created is not None and max_created.utcoffset() is None:
         max_created = max_created.replace(tzinfo=UTC)
 
-    eligible = []
-    client = None
-    for path in dict.fromkeys(paths):
-        if max_period is not None:
-            try:
-                period = get_periods_from_path(path)
-            except ValueError:
-                period = None
-            if isinstance(period, tuple):
-                period = period[1] or period[0]
-            if period is None:
-                logger.warning(f"Could not determine the data period for {path}")
-                continue
-            if period > max_period:
-                continue
-        if max_created is not None:
-            try:
-                gcs_object = _mounted_gcs_object(path)
-            except ValueError as error:
-                logger.warning(str(error))
-                continue
-            if gcs_object is None:
-                try:
-                    created = _local_creation_date(path)
-                except FileNotFoundError:
-                    created = None
-            else:
-                if client is None:
-                    client = storage.Client()
-                bucket, name = gcs_object
-                blob = client.bucket(bucket).get_blob(name)
-                created = blob.time_created if blob is not None else None
-            if created is None:
-                logger.warning(f"Could not determine the creation time for {path}")
-                continue
-            if created > max_created:
-                continue
-        eligible.append(path)
-    return eligible
+    get_client = cache(storage.Client)
+    return [
+        path
+        for path in dict.fromkeys(paths)
+        if (max_period is None or _matches_period_cutoff(path, max_period))
+        and (
+            max_created is None
+            or _matches_creation_cutoff(path, max_created, get_client)
+        )
+    ]
