@@ -22,6 +22,7 @@ from nudb_use.metadata.nudb_config.datadoc_from_config import _initialize_datado
 from nudb_use.metadata.nudb_config.datadoc_from_config import _parse_version_description
 from nudb_use.nudb_logger import LoggerStack
 from nudb_use.nudb_logger import logger
+from nudb_use.paths import latest
 from nudb_use.paths.path_utils import metadatapath_from_path
 from nudb_use.paths.paths_baked import _BakedDatasetNotFoundError
 from nudb_use.paths.paths_baked import _get_latest_path_baked_data
@@ -614,7 +615,28 @@ QUERY:
             overwrite_from_metadata_systems: Replace populated Datadoc fields
                 or translations when new values are available.
             use_vardef: Retrieve variable definitions from Vardef.
+
+        Raises:
+            RuntimeError: If produkt is searchable or the database has cached produkt inputs.
         """
+        produkt = Path(latest.PRODUKT)
+        if produkt in latest.POSSIBLE_PATHS:
+            raise RuntimeError(
+                "Cannot bake while produkt paths are searchable. Call "
+                "_hide_produkt_paths() before initializing NudbData. "
+                "If you already initialized datasets, call reset_nudb_database() "
+                "and recreate the dataset before baking."
+            )
+
+        produkt = produkt.resolve()
+        for paths in nudb_database._dataset_paths.values():
+            for cached_path in paths:
+                if cached_path.resolve().is_relative_to(produkt):
+                    raise RuntimeError(
+                        f"Cannot bake with a cached produkt input: {cached_path}. "
+                        "Call reset_nudb_database() and recreate the dataset before baking."
+                    )
+
         path = _next_baked_path(self.name, datetime.date.today(), v0=v0)
         preserve_version_description = (
             v0 and path.is_file() and metadatapath_from_path(path).is_file()
