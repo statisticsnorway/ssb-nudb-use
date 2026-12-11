@@ -10,6 +10,7 @@ from nudb_config import settings
 from nudb_use.nudb_logger import logger
 from nudb_use.paths.latest import _configured_dataset_globs
 from nudb_use.paths.latest import _glob_configured_files
+from nudb_use.paths.path_date import _filter_paths_by_date
 from nudb_use.paths.path_parse import get_periods_from_path
 from nudb_use.paths.path_utils import next_path_mkdir
 
@@ -79,22 +80,24 @@ def _get_latest_path_baked_data(name: str, *, use_v0: bool) -> Path:
     eligible = [
         path for path, (_, version, _) in matches.items() if use_v0 or version > 0
     ]
-
-    if not eligible:
+    dated = _filter_paths_by_date(eligible)
+    if not dated:
         searched = ", ".join(str(root / pattern) for root, pattern in globs)
-        reason = (
-            " Only version 0 matched and baked_data_use_v0 is disabled."
-            " Set baked_data_use_v0=True to allow it."
-            if matches
-            else ""
-        )
+        reason = ""
+        if eligible:
+            reason = " No candidate met the path date limits."
+        elif matches:
+            reason = (
+                " Only version 0 matched and baked_data_use_v0 is disabled."
+                " Set baked_data_use_v0=True to allow it."
+            )
         raise _BakedDatasetNotFoundError(
             f"No eligible baked file for {name}. "
             f"Searched {searched or '(no configured path glob)'}.{reason} "
             "Set baked_data_use=False to use the derivation."
         )
 
-    return max(get_latest_fileversions(eligible), key=matches.__getitem__)
+    return max(get_latest_fileversions(dated), key=matches.__getitem__)
 
 
 def _next_baked_path(name: str, period: date, *, v0: bool = False) -> Path:

@@ -3,6 +3,7 @@ from typing import Any
 from nudb_use.datasets.nudb_data import NudbData
 from nudb_use.datasets.nudb_database import MICRODATA_PREFIX
 from nudb_use.datasets.nudb_database import show_nudb_datasets
+from nudb_use.datasets.utils import _EVENT_DATASETS
 
 
 def show_available_microdata_variables() -> list[str]:
@@ -25,14 +26,17 @@ class MicroData(NudbData):
 
     Args:
         name: Name of the microdata variable.
+        attach_using_init: Whether to attach the dataset during initialization.
         *args: Unnamed arguments passed on to the dataset generator.
         **kwargs: Named arguments passed on to the dataset generator.
 
     Raises:
-        ValueError: If the variable name isn't recognized.
+        ValueError: If the variable name isn't recognized or a source has missing event IDs.
     """
 
-    def __init__(self, name: str, *args: Any, **kwargs: Any) -> None:
+    def __init__(
+        self, name: str, attach_using_init: bool = True, *args: Any, **kwargs: Any
+    ) -> None:
 
         available = show_available_microdata_variables()
 
@@ -41,5 +45,17 @@ class MicroData(NudbData):
                 f"Unrecognized Microdata Variable!\nAvailable variables:\n\t{available}"
             )
 
+        if attach_using_init:
+            for source in _EVENT_DATASETS:
+                dataset = NudbData(source)
+                missing = dataset.execute(
+                    f"SELECT 1 FROM {dataset.alias} WHERE utd_hendelse_id IS NULL LIMIT 1"
+                ).fetchone()
+                if missing is not None:
+                    raise ValueError(
+                        f"MicroData requires non-null utd_hendelse_id values. "
+                        f"Dataset '{source}' contains NULL event IDs."
+                    )
+
         microdata_name = MICRODATA_PREFIX + name
-        super().__init__(microdata_name, *args, **kwargs)
+        super().__init__(microdata_name, attach_using_init, *args, **kwargs)

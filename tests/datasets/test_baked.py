@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from datetime import date
+from datetime import datetime
 from pathlib import Path
 
 import duckdb as db
@@ -95,6 +96,31 @@ def test_baked_source_changes_with_options(
     assert NudbData(name).input_paths == [new_published]
 
 
+def test_baked_path_cutoff_applies_at_initialization(
+    baked_mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    internal, _ = baked_mounts
+    older = _write_baked(internal, "utd-hoeyeste_p2025-01-01_v1", 1)
+    _write_baked(internal, "utd-hoeyeste_p2026-01-01_v1", 2)
+
+    monkeypatch.setattr(settings.options, "paths_max_period_date", datetime(2025, 1, 1))
+    assert NudbData("utd_hoeyeste").input_paths == [older]
+    monkeypatch.setattr(settings.options, "paths_max_period_date", None)
+    assert NudbData("utd_hoeyeste").input_paths == [older]
+
+
+def test_shared_path_cutoff_applies_at_initialization(
+    baked_mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    internal, _ = baked_mounts
+    older = _write_baked(internal, "igang_p2025-01-01_v1", 1)
+    _write_baked(internal, "igang_p2026-01-01_v1", 2)
+    monkeypatch.setattr(latest, "POSSIBLE_PATHS", [older.parent])
+
+    monkeypatch.setattr(settings.options, "paths_max_period_date", datetime(2025, 1, 1))
+    assert NudbData("igang").input_paths == [older]
+
+
 def test_baked_hoeyeste_filters_invalid_snr(baked_mounts: tuple[Path, Path]) -> None:
     _, external = baked_mounts
     path = external / "klargjorte-data" / "bakt" / "utd-hoeyeste_p2026-01-01_v1.parquet"
@@ -105,6 +131,46 @@ def test_baked_hoeyeste_filters_invalid_snr(baked_mounts: tuple[Path, Path]) -> 
     highest = NudbData("utd_hoeyeste")
     assert highest.is_baked
     assert highest.df()["snr"].tolist() == ["Ab12cD3"]
+
+
+def test_bake_requires_hidden_produkt_paths_and_fresh_inputs(
+    baked_mounts: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    internal, _ = baked_mounts
+    produkt = tmp_path / "produkt"
+    produkt.mkdir()
+    produkt_input = produkt / "igang_p2026-01-01_v1.parquet"
+    pd.DataFrame({"value": [1]}).to_parquet(produkt_input, index=False)
+    monkeypatch.setattr(latest, "PRODUKT", produkt)
+    monkeypatch.setattr(latest, "POSSIBLE_PATHS", [produkt, internal])
+    monkeypatch.setattr(settings.options, "baked_data_use", False)
+
+    def derive(alias: str, connection: db.DuckDBPyConnection) -> None:
+        source = NudbData("igang")
+        connection.execute(f"CREATE VIEW {alias} AS SELECT * FROM {source.alias}")
+
+    monkeypatch.setitem(nudb_database._dataset_generators, "utd_hoeyeste", derive)
+    highest = NudbData("utd_hoeyeste")
+    assert highest.input_paths is None
+    assert NudbData("igang").input_paths == [produkt_input]
+
+    with pytest.raises(RuntimeError, match=r"_hide_produkt_paths\(\)"):
+        highest._bake(v0=True)
+    assert produkt in latest.POSSIBLE_PATHS
+
+    latest._hide_produkt_paths()
+    with pytest.raises(RuntimeError, match="cached produkt input"):
+        highest._bake(v0=True)
+    output_dir = internal / "klargjorte-data" / "bakt"
+    assert list(output_dir.iterdir()) == []
+
+    internal_input = internal / produkt_input.name
+    pd.DataFrame({"value": [2]}).to_parquet(internal_input, index=False)
+    reset_nudb_database()
+    NudbData("utd_hoeyeste")._bake(v0=True, copy_metadata=False, use_vardef=False)
+
+    output = output_dir / f"utd-hoeyeste_p{date.today()}_v0.parquet"
+    assert pd.read_parquet(output)["value"].tolist() == [2]
 
 
 @pytest.mark.parametrize("name", ["utd_hoeyeste", "utd_foreldres_utdnivaa"])

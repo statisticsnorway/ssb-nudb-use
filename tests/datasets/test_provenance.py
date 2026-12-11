@@ -11,6 +11,7 @@ from nudb_use.datasets import bof
 from nudb_use.datasets import nudb_database as database_module
 from nudb_use.datasets.microdata import MicroData
 from nudb_use.datasets.nudb_database import _NudbDatabase
+from nudb_use.paths import latest
 from nudb_use.variables import derive
 
 
@@ -71,6 +72,82 @@ def test_hoeyeste_retains_provenance_of_selected_event(database: _NudbDatabase) 
     assert latest["nudb_dataset_id"].tolist() == [
         "winning_source>utd_hoeyeste>utd_hoeyeste_last"
     ]
+
+
+@pytest.mark.parametrize("exam_id", [None, 12345678901234567])
+def test_hoeyeste_with_legacy_parquet_sources(
+    database: _NudbDatabase,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    exam_id: int | None,
+) -> None:
+    monkeypatch.setattr(latest, "POSSIBLE_PATHS", [tmp_path])
+    exams = pd.DataFrame(
+        {
+            "snr": ["Exa1234"],
+            "nus2000": "611101",
+            "uh_institusjon_id": "1",
+            "utd_skoleaar_start": "2025",
+            "uh_studienivaa": "1",
+            "uh_eksamen_ergjentak": False,
+            "orgnrbed": "1",
+            "orgnr_foretak": "2",
+            "uh_antall_deleksamener": 1,
+            "uh_antall_deleksamener_bestatt": 1,
+            "fnr": "1",
+            "uh_eksamen_dato": pd.Timestamp("2026-06-01"),
+            "uh_eksamen_karakter": "A",
+            "uh_eksamen_studpoeng": 120,
+            "utd_datakilde": "04",
+        }
+    )
+    if exam_id is not None:
+        exams["utd_hendelse_id"] = pd.Series([exam_id], dtype="Int64")
+    exams.to_parquet(tmp_path / "eksamen_p2026-06-01_v1.parquet", index=False)
+    completions = pd.DataFrame(
+        {
+            "snr": ["Grad123"],
+            "nus2000": "611101",
+            "utd_skoleaar_start": "2025",
+            "utd_aktivitet_slutt": pd.Timestamp("2026-06-01"),
+            "utd_klassetrinn": "16",
+            "utd_fullfoertkode": "8",
+            "utd_datakilde": "04",
+            "utd_studieland": "000",
+        }
+    )
+    completions.to_parquet(tmp_path / "avslutta_p2026-06-01_v1.parquet", index=False)
+    pd.DataFrame({"snr": ["Iga1234"], "nudb_dataset_id": ["source"]}).to_parquet(
+        tmp_path / "igang_p2026-06-01_v1.parquet", index=False
+    )
+    _input(
+        database,
+        "nuskat",
+        pd.DataFrame(
+            {
+                "nus2000": ["611101"],
+                "utd_klassetrinn_lav_nus": ["16"],
+                "uh_gruppering_nus": ["99"],
+            }
+        ),
+    )
+
+    igang = NudbData("igang").df()
+    assert igang["utd_hendelse_id"].isna().all()
+    assert igang["nudb_dataset_id"].tolist() == ["source>igang"]
+
+    highest = NudbData("utd_hoeyeste").df().set_index("snr")
+    event_ids = highest["utd_hendelse_id"]
+    assert str(event_ids.dtype) == "UInt64"
+    assert pd.isna(event_ids["Grad123"])
+    if exam_id is None:
+        assert pd.isna(event_ids["Exa1234"])
+    else:
+        assert event_ids["Exa1234"] == exam_id
+    assert highest["nudb_dataset_id"].to_dict() == {
+        "Exa1234": "eksamen>eksamen_aggregated>eksamen_hoeyeste>eksamen_avslutta_hoeyeste>utd_hoeyeste",
+        "Grad123": "avslutta>avslutta_fullfoert>eksamen_avslutta_hoeyeste>utd_hoeyeste",
+    }
 
 
 def test_hoeyeste_filters_invalid_snr_from_exams_and_completions(
@@ -390,6 +467,24 @@ def test_nuskat_starts_with_klass_origin(
     assert NudbData("nuskat").df()["nudb_dataset_id"].tolist() == [
         "nus2000-from-klass>nuskat"
     ]
+
+
+@pytest.mark.parametrize("source", ["igang", "avslutta", "eksamen"])
+def test_microdata_rejects_a_source_with_null_event_ids(
+    database: _NudbDatabase, source: str
+) -> None:
+    for name in ("igang", "avslutta", "eksamen"):
+        event_ids = [1, None if name == source else 2]
+        _input(
+            database,
+            name,
+            pd.DataFrame({"utd_hendelse_id": pd.array(event_ids, dtype="UInt64")}),
+        )
+
+    with pytest.raises(
+        ValueError, match=rf"Dataset '{source}' contains NULL event IDs"
+    ):
+        MicroData("utd_record_type")
 
 
 def test_microdata_provenance_is_an_unmodified_event_variable(
