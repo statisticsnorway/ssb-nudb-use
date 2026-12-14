@@ -21,9 +21,7 @@ from nudb_use.datasets.microdata_variables.utd_hoeyeste import (
 from nudb_use.datasets.utils import _EVENT_DATASETS
 
 
-def _microdata_generators() -> dict[str, Callable[[str, db.DuckDBPyConnection], None]]:
-    # Later categories take precedence. Shared event columns have one public
-    # definition, linked back to highest education via utd_hendelse_id.
+def _derived_generators() -> dict[str, Callable[[str, db.DuckDBPyConnection], None]]:
     generators = {}
     for name, metadata in settings.variables.items():
         if not metadata.derived_from or metadata.unit == "utdatert":
@@ -34,6 +32,13 @@ def _microdata_generators() -> dict[str, Callable[[str, db.DuckDBPyConnection], 
             generators[name] = _get_generator_derived_event_variable(name, events)
         elif metadata.derived_join_keys == ["snr"] and "utd_person" in relevant:
             generators[name] = _get_generator_derived_person_variable(name)
+    return generators
+
+
+def _microdata_generators() -> dict[str, Callable[[str, db.DuckDBPyConnection], None]]:
+    # Later categories take precedence. Shared event columns have one public
+    # definition, linked back to highest education via utd_hendelse_id.
+    generators = _derived_generators()
     for name in settings.datasets.utd_foreldres_utdnivaa.variables or []:
         generators[name] = _get_generator_utd_foreldres_utdnivaa_variable(name)
     for name in ("mor_fnr", "far_fnr"):
