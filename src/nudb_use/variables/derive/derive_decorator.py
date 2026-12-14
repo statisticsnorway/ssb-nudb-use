@@ -35,6 +35,26 @@ def _indent_string(string: str, indent: str, first_line: bool = True) -> str:
     return string.replace("\n", "\n" + indent)
 
 
+def _derive_doc_overview(name: str, overview: str) -> str:
+    metadata = settings.variables.get(name)
+    if metadata is None:
+        return overview
+
+    if metadata.derived_uses_datasets and metadata.derived_join_keys == ["snr"]:
+        overview = "This is a person variable. It uses NUDB datasets to find values per person by ``snr``."
+
+    config_fields = (
+        ("Source datasets", metadata.derived_uses_datasets),
+        ("Prerequisite variables", metadata.derived_from),
+        ("Join keys", metadata.derived_join_keys),
+    )
+    lines = [overview, ""]
+    for label, names in config_fields:
+        values = ", ".join(f"``{value}``" for value in (names or []))
+        lines.append(f"- {label} — {values or 'None configured'}")
+    return "\n".join(lines)
+
+
 def get_derive_function(varname: str) -> Callable[..., pd.DataFrame] | None:
     """Return the derive function for a variable if it exists.
 
@@ -61,14 +81,14 @@ def derive_variables(
     variable_names: list[str],
     priority: Literal["old", "new"] = "old",
     temp_col_renames: dict[str, str] | None = None,
-    raise_errors: bool = False,
+    raise_errors: bool = True,
     **kwargs: Any,
 ) -> pd.DataFrame:
     """Derive multiple variables in the supplied order.
 
     Each derive function receives the previous function's dataframe. Existing
     wrappers derive missing prerequisites recursively. Unknown variable names
-    are logged and skipped unless ``raise_errors`` is enabled. An empty list
+    raise by default, or are logged and skipped when ``raise_errors=False``. An empty list
     returns the dataframe unchanged.
 
     Args:
@@ -77,6 +97,7 @@ def derive_variables(
         priority: Prefer existing ("old") or newly derived ("new") values.
         temp_col_renames: Temporary source-to-prerequisite column name mapping.
         raise_errors: Raise derivation errors instead of logging and continuing.
+            Defaults to True, including for request failures.
         **kwargs: Additional keyword arguments passed to each derive function.
 
     Returns:
@@ -145,7 +166,7 @@ def wrap_derive(
         df: pd.DataFrame,
         priority: Literal["old", "new"] = "old",
         temp_col_renames: dict[str, str] | None = None,
-        raise_errors: bool = False,
+        raise_errors: bool = True,
         *args: P.args,
         **kwargs: P.kwargs,
     ) -> pd.DataFrame:
@@ -198,6 +219,7 @@ def wrap_derive(
                             *args,
                             priority=priority_literal,
                             temp_col_renames=temp_col_renames,
+                            raise_errors=raise_errors,
                             **kwargs,
                         )
 
@@ -205,7 +227,7 @@ def wrap_derive(
                         missing -= {missing_var}
 
                 if missing:
-                    msg = f"Unable to derive {name}, missing: {', '.join(list(need))}! You might want to rename columns you have with the temp_col_renames parameter."
+                    msg = f"Unable to derive {name}, missing: {', '.join(sorted(missing))}! You might want to rename columns you have with the temp_col_renames parameter."
                     if raise_errors:
                         raise KeyError(msg)
                     logger.warning(msg)
@@ -272,7 +294,9 @@ def wrap_derive(
 
             except Exception as err:
                 if raise_errors:
-                    raise DeriveError(err) from err
+                    raise DeriveError(
+                        f"Derivation of {name} failed: {type(err).__name__}: {err}"
+                    ) from err
                 logger.warning(
                     f"Derivation of {name} failed, returning data as is!\n{type(err).__name__}: {err}"
                 )
@@ -284,10 +308,19 @@ def wrap_derive(
 
     wrapper.__name__ = basefunc.__name__
     docstring = basefunc.__doc__ or ""
+    overview = _derive_doc_overview(
+        name,
+        "This derive requires the columns listed in ``derived_from``. Supply them in the input\n"
+        "dataframe, or provide the inputs needed to derive any missing prerequisites.\n"
+        "The result may have multiple rows per ``snr`` and require aggregation before a person-level join.",
+    )
     wrapper.__doc__ = f"""
+{_indent_string(overview, indent="            ")}
+
             Args:
-                df: Dataframe that should contain prerequisites listed in {derived_from}.
+                df: Dataframe supplying the prerequisite columns.
                 priority: 'old' keeps existing {name} values when present, 'new' prefers freshly derived values.
+                raise_errors: Raise errors by default; False logs failures and continues, including for prerequisites.
 
             Returns:
                 pd.DataFrame: The dataframe with {name} added/updated when all prerequisites are available.
@@ -318,6 +351,7 @@ def wrap_derive_join_all_data(
         df: pd.DataFrame | None = None,
         priority: Literal["old", "new"] = "old",
         temp_col_renames: dict[str, str] | None = None,
+        raise_errors: bool = True,
         *args: P.args,
         **kwargs: P.kwargs,
     ) -> pd.DataFrame:
@@ -330,6 +364,7 @@ def wrap_derive_join_all_data(
                 *args,
                 priority=priority,
                 temp_col_renames=temp_col_renames,
+                raise_errors=raise_errors,
                 **kwargs,
             )
 
@@ -339,20 +374,35 @@ def wrap_derive_join_all_data(
 
             try:
                 return join_variable_data(name, derived_source, df)
-            except Exception:
-                logger.warning(f"Unable to join {name} onto data! Returning as is...")
+            except Exception as err:
+                message = (
+                    f"Unable to join {name} onto data: {type(err).__name__}: {err}"
+                )
+                if raise_errors:
+                    raise DeriveError(message) from err
+                logger.warning(f"{message}\nReturning as is...")
                 return df
 
     subfunc.__name__ = basefunc.__name__
     docstring = basefunc.__doc__ or ""
+    overview = _derive_doc_overview(
+        name,
+        "This derive loads the NUDB datasets configured in ``derived_uses_datasets``\n"
+        "and matches values using the columns configured in ``derived_join_keys``.",
+    )
     subfunc.__doc__ = f"""
+{_indent_string(overview, indent="            ")}
+
             Args:
-                df: Dataframe that we should merge the variable data onto.
+                df: Dataframe containing the configured join keys. Pass None to derive
+                    from the configured source datasets without filtering by input keys.
                 priority: 'old' keeps existing {name} values when present, 'new' prefers freshly derived values.
                 temp_col_renames: Temporary source-to-prerequisite rename mapping passed through to `wrap_derive`.
+                raise_errors: Raise errors by default; False logs derivation and join failures and continues.
 
             Returns:
-                pd.DataFrame: The dataframe with {name} added/updated.
+                pd.DataFrame: The input dataframe with {name} added/updated,
+                    or the derived source data if df is None.
 
             Base Function Documentation:
 {_indent_string(docstring, indent = '                ')}

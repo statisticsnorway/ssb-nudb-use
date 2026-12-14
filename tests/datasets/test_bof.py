@@ -1,10 +1,12 @@
 import shutil
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 import pandas as pd
+from nudb_config import settings
 
 from nudb_use.datasets import bof as bof_module
 from nudb_use.datasets.bof import _bof_connection_lookup_sql_parts
@@ -27,9 +29,11 @@ def test_generate_bof_unique_orgnr_foretak_view_uses_latest_placement_cte(
         "nudb_use.datasets.bof._bof_latest_orgnr_placement_ctes_sql",
         lambda relevant_orgnr_cte=None, alias="": """
             latest_placement AS (
-                SELECT '111111111' AS orgnr, 'foretak' AS orgnr_type
+                SELECT '111111111' AS orgnr, 'foretak' AS orgnr_type,
+                       'bof_p2025-10_v1' AS nudb_dataset_id
                 UNION ALL
-                SELECT '222222222' AS orgnr, 'orgnrbed' AS orgnr_type
+                SELECT '222222222' AS orgnr, 'orgnrbed' AS orgnr_type,
+                       'bof_p2025-10_v1' AS nudb_dataset_id
             )
         """,
     )
@@ -42,6 +46,9 @@ def test_generate_bof_unique_orgnr_foretak_view_uses_latest_placement_cte(
     result = connection.sql("SELECT * FROM TEST_BOF_UNIQUE_FORETAK").df()
 
     assert result["orgnr"].tolist() == ["111111111"]
+    assert result["nudb_dataset_id"].tolist() == [
+        "bof_p2025-10_v1>_bof_unique_orgnr_foretak"
+    ]
 
     del database
 
@@ -69,7 +76,7 @@ def test_generate_bof_unique_orgnr_foretak_view_creates_empty_view_when_no_paths
     )
     rows = connection.sql("SELECT * FROM TEST_EMPTY_BOF_UNIQUE_FORETAK").df()
 
-    assert columns == ["orgnr"]
+    assert columns == ["orgnr", "nudb_dataset_id"]
     assert rows.empty
 
     del database
@@ -255,9 +262,9 @@ def test_get_all_bof_situttak_october_paths_filters_and_adds_first_last(
     bof_bucket = shared_root / "bof-team" / "bof-bucket"
     bof_bucket.mkdir(parents=True)
 
-    first = bof_bucket / "bof_2025_01.parquet"
-    october = bof_bucket / "bof_2025_10.parquet"
-    last_without_cols = bof_bucket / "bof_2025_12.parquet"
+    first = bof_bucket / "bof_p2025-01-01_v1.parquet"
+    october = bof_bucket / "bof_p2025-10-01_v1.parquet"
+    last_without_cols = bof_bucket / "bof_p2025-12-01_v1.parquet"
     for path in [first, october, last_without_cols]:
         path.touch()
 
@@ -298,9 +305,12 @@ def test_get_all_bof_situttak_october_paths_filters_and_adds_first_last(
     monkeypatch.setattr(bof_module, "get_latest_fileversions", lambda paths: paths)
 
     try:
-        result = _get_all_bof_situttak_october_paths()
+        assert _get_all_bof_situttak_october_paths() == [first, october]
+        _get_all_bof_situttak_october_paths.cache_clear()
+        monkeypatch.setattr(
+            settings.options, "paths_max_period_date", datetime(2025, 1, 1)
+        )
+        assert _get_all_bof_situttak_october_paths() == [first]
     finally:
         _get_all_bof_situttak_october_paths.cache_clear()
         shutil.rmtree(workdir)
-
-    assert result == [first, october]

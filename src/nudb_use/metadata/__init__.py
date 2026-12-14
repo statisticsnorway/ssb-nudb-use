@@ -14,6 +14,9 @@ from nudb_use.metadata.nudb_config import look_up_dtype_length_for_dataset
 from nudb_use.metadata.nudb_config import set_option
 from nudb_use.metadata.nudb_config import sort_cols_by_unit
 from nudb_use.metadata.nudb_config import update_colnames
+from nudb_use.metadata.nudb_config.datadoc_from_config import (
+    initial_datadoc_from_nudb_config,
+)
 
 __all__ = [
     "explain_rename",
@@ -26,6 +29,7 @@ __all__ = [
     "get_dtypes",
     "get_list_of_columns_for_dataset",
     "get_var_metadata",
+    "initial_datadoc_from_nudb_config",
     "look_up_dtype_length_for_dataset",
     "set_option",
     "sort_cols_by_unit",

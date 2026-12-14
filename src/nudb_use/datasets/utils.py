@@ -2,6 +2,8 @@ from pathlib import Path
 
 import duckdb as db
 
+_EVENT_DATASETS = ("igang", "avslutta", "eksamen")
+
 
 def _default_alias_from_name(name: str) -> str:
     return f"NUDB_DATA_{name.upper().replace('-','_')}"
@@ -24,14 +26,21 @@ def _nudb_data_select_all(
     dataset: str | None = None,
     exclude: tuple[str, ...] | None = ("__index_level_0__", "nudb_dataset_id"),
 ) -> str:
-    cols = _parquet_columns(path, connection)
-    exclude_in_cols = () if exclude is None else tuple(set(exclude) & cols)
+    cols = {column.lower() for column in _parquet_columns(path, connection)}
+    excluded = {column.lower() for column in exclude or ()}
+    exclude_in_cols = tuple(excluded & cols)
     excluding_id = "nudb_dataset_id" in exclude_in_cols
 
     select = "*"
 
     if exclude_in_cols:
         select += f"EXCLUDE {exclude_in_cols}"
+
+    if dataset in _EVENT_DATASETS and "utd_hendelse_id" not in excluded:
+        if "utd_hendelse_id" in cols:
+            select += " REPLACE (CAST(utd_hendelse_id AS UBIGINT) AS utd_hendelse_id)"
+        else:
+            select += ",\nCAST(NULL AS UBIGINT) AS utd_hendelse_id"
 
     if excluding_id and dataset:
         select += f",\nCONCAT(nudb_dataset_id, '>{dataset}') AS nudb_dataset_id"

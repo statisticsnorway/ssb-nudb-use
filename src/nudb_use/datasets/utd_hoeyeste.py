@@ -13,18 +13,25 @@ def _generate_utd_hoeyeste_last_view(
     logger.info("Deriving `utd_hoyeste_last` as view - latest, highest education.")
     query = f"""
     CREATE VIEW {alias} AS
-    SELECT * FROM (
+    SELECT
+        * EXCLUDE (nudb_dataset_id) REPLACE (
+            CAST(CAST(utd_foerste_aar AS INTEGER) AS VARCHAR) AS utd_foerste_aar,
+            CAST(CAST(utd_hoeyeste_aar AS INTEGER) AS VARCHAR) AS utd_hoeyeste_aar,
+            CAST(last_utd_hoeyeste_aar AS VARCHAR) AS last_utd_hoeyeste_aar
+        ),
+        nudb_dataset_id || '>utd_hoeyeste_last' AS nudb_dataset_id
+    FROM (
         SELECT
             *,
-            MAX(utd_hoeyeste_aar) OVER (PARTITION BY SNR) AS last_utd_hoeyeste_aar
+            MAX(CAST(utd_hoeyeste_aar AS INTEGER)) OVER (PARTITION BY SNR) AS last_utd_hoeyeste_aar
         FROM
             {utd_hoyeste_view.alias}
         WHERE
-            LENGTH(snr) = 7
+            SNR_MRK(snr)
     )
 
     WHERE
-        last_utd_hoeyeste_aar = utd_hoeyeste_aar;
+        last_utd_hoeyeste_aar = CAST(utd_hoeyeste_aar AS INTEGER);
     """
     connection.execute(query)
 
@@ -36,29 +43,13 @@ def _generate_utd_hoeyeste_view(
     from nudb_use.datasets import NudbData  # Avoids circular import
 
     eksamen_avslutta_hoeyeste = NudbData("eksamen_avslutta_hoeyeste")
-
-    # Find the latest year present in the source after computing the derived date
-    last_year_data = connection.sql(f"""
-        SELECT
-            EXTRACT(
-                YEAR FROM MAX(COALESCE(utd_aktivitet_slutt, uh_eksamen_dato))
-            )::INTEGER AS last_year_data
-        FROM
-            {eksamen_avslutta_hoeyeste.alias};
-        """).df()["last_year_data"].iloc[0]
-
-    if last_year_data is None:
-        raise ValueError("No data found in `eksamen_avslutta_hoeyeste`.")
-
-    logger.info(
-        f"Deriving `utd_hoeyeste` with the last year being: {last_year_data} as view."
-    )
+    logger.info("Deriving `utd_hoeyeste` as view.")
 
     query = f"""
-        CREATE VIEW {alias} AS
+        CREATE OR REPLACE VIEW {alias} AS
 
         WITH T0 AS (
-            SELECT DISTINCT
+            SELECT
                 snr,
                 PREP_NUS2000(nus2000) AS nus2000,
                 COALESCE(utd_aktivitet_slutt, uh_eksamen_dato) AS utd_hoeyeste_dato,
@@ -77,23 +68,29 @@ def _generate_utd_hoeyeste_view(
                 PREP_UTD_DATAKILDE(utd_datakilde) AS utd_datakilde,
                 PREP_UTD_KLASSETRINN(utd_klassetrinn) AS utd_klassetrinn,
                 utd_studieland,
-                UTD_HOEYESTE_AAR(utd_hoeyeste_dato) AS utd_hoeyeste_aar
+                UTD_HOEYESTE_AAR(utd_hoeyeste_dato) AS utd_hoeyeste_aar,
+                utd_hendelse_id,
+                nudb_dataset_id
             FROM
                 {eksamen_avslutta_hoeyeste.alias}
+            WHERE
+                SNR_MRK(snr)
         ),
 
         T1 AS (
             SELECT
                 T0.*,
-                MAX(utd_hoeyeste_rangering) OVER (
+                /* Combine ranking with identifier to make it unique */
+                CONCAT(utd_hoeyeste_rangering, UTD_HENDELSE_ID_2STR(utd_hendelse_id)) AS uid_rangering,
+                MAX(uid_rangering) OVER (
                     PARTITION BY snr
                     ORDER BY utd_hoeyeste_aar
                     RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-                ) AS cummax_between_max_within_rangering
+                ) AS cummax_between_max_within_uid_rangering
             FROM T0
         )
 
-        SELECT
+        SELECT DISTINCT
             /*=== PERSON ====================================================================================*/
             snr,
 
@@ -103,11 +100,13 @@ def _generate_utd_hoeyeste_view(
             utd_studieland,
 
             /* First year we a have registered value. Relevant for utd_foreldres_utdnivaa_16aar */
-            MIN(utd_hoeyeste_aar) OVER (PARTITION BY snr) AS utd_foerste_aar,
+            CAST(MIN(utd_hoeyeste_aar) OVER (PARTITION BY snr) AS VARCHAR) AS utd_foerste_aar,
 
             utd_hoeyeste_dato,
-            utd_hoeyeste_aar,
+            CAST(utd_hoeyeste_aar AS VARCHAR) AS utd_hoeyeste_aar,
             utd_hoeyeste_rangering,
+            utd_hendelse_id,
+            nudb_dataset_id || '>utd_hoeyeste' AS nudb_dataset_id,
 
             /*=== NUS2000 ===================================================================================*/
             nus2000                                                         AS utd_hoeyeste_nus2000_ujustert,
@@ -115,7 +114,7 @@ def _generate_utd_hoeyeste_view(
         FROM
             T1
         WHERE
-            utd_hoeyeste_rangering==cummax_between_max_within_rangering;
+            uid_rangering==cummax_between_max_within_uid_rangering;
     """
 
     connection.execute(query)

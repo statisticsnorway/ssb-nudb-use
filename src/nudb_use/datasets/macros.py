@@ -8,12 +8,18 @@ _UHNUS = ["6", "7", "8"]
 _DATE_WIDTH = 8
 _MAX_DATE = "9" * _DATE_WIDTH
 _MIN_DATE = "0" * _DATE_WIDTH
+_SNR_REGEX = "[A-Za-z0-9]{7}"
 
 # hope we always only have one (allowed) width/length per variable
 _WIDTH_UH_INSTITUSJON_ID = settings.variables.uh_institusjon_id.length[0]  # type: ignore
 _WIDTH_UTD_UTDANNINGSTYPE = settings.variables.utd_utdanningstype.length[0]  # type: ignore
+_WIDTH_UTD_HENDELSE_ID = 17  # defined here to avoid circular import
 
 _DUCKDB_MACROS = f"""
+
+{_MACRO} SNR_MRK(snr) AS
+    COALESCE(REGEXP_FULL_MATCH(snr, '{_SNR_REGEX}'), FALSE);
+
 
 {_MACRO} PREP_NUS2000(nus2000) AS
     COALESCE(nus2000, '999999');
@@ -276,7 +282,8 @@ _DUCKDB_MACROS = f"""
     /* in which a person got their first BU/UTD_HOEYESTE record. When deriving SOSBAK/UTD_FORELDRES_UTDNIVAA         */
     /* We keep the first valid BU record of the parent, if there are no records before the child has turned 16       */
     /* We achieve this by VJUSTING the first record, to the first possible value of utd_hoeyeste_aar (VENSTRESENSUR) */
-    CASE WHEN utd_hoeyeste_aar <= utd_foerste_aar THEN {VENSTRESENSUR} ELSE utd_hoeyeste_aar END;
+    CASE WHEN CAST(utd_hoeyeste_aar AS INTEGER) <= CAST(utd_foerste_aar AS INTEGER)
+         THEN {VENSTRESENSUR} ELSE CAST(utd_hoeyeste_aar AS INTEGER) END;
 
 
 {_MACRO} BOOL2DUMMY(x) AS
@@ -307,5 +314,8 @@ _DUCKDB_MACROS = f"""
         PREP_NUS2000(nus2000),
         PREP_UH_INSTITUSJON_ID(uh_institusjon_id),
         PREP_UTD_UTDANNINGSTYPE(utd_utdanningstype)
-    )
+    );
+
+{_MACRO} UTD_HENDELSE_ID_2STR(utd_hendelse_id) AS
+    LPAD(CAST(utd_hendelse_id AS VARCHAR), {_WIDTH_UTD_HENDELSE_ID}, '0');
 """

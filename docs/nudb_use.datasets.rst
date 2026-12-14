@@ -18,10 +18,26 @@ nudb\_use.datasets.avslutta module
    :show-inheritance:
    :undoc-members:
 
+nudb\_use.datasets.baked module
+-------------------------------
+
+.. automodule:: nudb_use.datasets.baked
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 nudb\_use.datasets.bof module
 -----------------------------
 
 .. automodule:: nudb_use.datasets.bof
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+nudb\_use.datasets.bu\_igang module
+-----------------------------------
+
+.. automodule:: nudb_use.datasets.bu_igang
    :members:
    :show-inheritance:
    :undoc-members:
@@ -82,6 +98,14 @@ nudb\_use.datasets.nudb\_database module
    :show-inheritance:
    :undoc-members:
 
+nudb\_use.datasets.nudb\_read\_parquet module
+---------------------------------------------
+
+.. automodule:: nudb_use.datasets.nudb_read_parquet
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 nudb\_use.datasets.nuskat module
 --------------------------------
 
@@ -118,6 +142,14 @@ nudb\_use.datasets.utd\_foreldres\_utdnivaa module
 --------------------------------------------------
 
 .. automodule:: nudb_use.datasets.utd_foreldres_utdnivaa
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+nudb\_use.datasets.utd\_forloep module
+--------------------------------------
+
+.. automodule:: nudb_use.datasets.utd_forloep
    :members:
    :show-inheritance:
    :undoc-members:
