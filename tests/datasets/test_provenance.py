@@ -21,10 +21,6 @@ def database(monkeypatch: pytest.MonkeyPatch) -> _NudbDatabase:
     monkeypatch.setattr(settings.options, "baked_data_use", False)
     monkeypatch.setattr(database_module, "nudb_database", database)
     monkeypatch.setattr("nudb_use.datasets.nudb_data.nudb_database", database)
-    monkeypatch.setattr(
-        "nudb_use.datasets.microdata_variables.first_class_variables.AVAILABLE_VARIABLES",
-        None,
-    )
     return database
 
 
@@ -487,7 +483,7 @@ def test_microdata_rejects_a_source_with_null_event_ids(
         MicroData("utd_record_type")
 
 
-def test_microdata_provenance_is_an_unmodified_event_variable(
+def test_microdata_excludes_internal_columns(
     database: _NudbDatabase,
 ) -> None:
     for event_id, name in enumerate(("igang", "avslutta", "eksamen"), start=1):
@@ -505,14 +501,10 @@ def test_microdata_provenance_is_an_unmodified_event_variable(
                 }
             ),
         )
-    result = MicroData("nudb_dataset_id").df().sort_values("utd_hendelse_id")
-    assert result["nudb_dataset_id"].tolist() == [
-        "original_igang",
-        "original_avslutta",
-        "original_eksamen",
-    ]
-    assert result["utd_hendelse_id"].tolist() == [1, 2, 3]
-    assert "nudb_dataset_id" not in MicroData("snr").df().columns
+    for variable in ("nudb_dataset_id", "snr"):
+        with pytest.raises(ValueError, match="Unrecognized Microdata Variable"):
+            MicroData(variable)
+    assert "nudb_dataset_id" not in MicroData("utd_record_type").df().columns
 
 
 def test_bof_views_track_source_snapshots(

@@ -11,6 +11,7 @@ from nudb_config import settings
 
 from nudb_use.datasets import NudbData
 from nudb_use.datasets import reset_nudb_database
+from nudb_use.datasets.microdata import MicroData
 from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.metadata import initial_datadoc_from_nudb_config
 from nudb_use.paths import latest
@@ -131,6 +132,24 @@ def test_baked_hoeyeste_filters_invalid_snr(baked_mounts: tuple[Path, Path]) -> 
     highest = NudbData("utd_hoeyeste")
     assert highest.is_baked
     assert highest.df()["snr"].tolist() == ["Ab12cD3"]
+
+
+def test_baked_microdata_intervals(baked_mounts: tuple[Path, Path]) -> None:
+    _, external = baked_mounts
+    path = external / "klargjorte-data" / "bakt" / "utd-hoeyeste_p2026-01-01_v1.parquet"
+    pd.DataFrame(
+        {
+            "snr": ["Ab12cD3", "Ab12cD3"],
+            "utd_hendelse_id": pd.array([2, 1], dtype="UInt64"),
+            "utd_hoeyeste_aar": ["2024", "2020"],
+        }
+    ).to_parquet(path, index=False)
+
+    rows = MicroData("utd_hoeyeste_aar").sql().order("utd_hendelse_id").fetchall()
+    assert rows == [
+        (1, "2020", date(2020, 10, 1), date(2024, 9, 30)),
+        (2, "2024", date(2024, 10, 1), None),
+    ]
 
 
 def test_bake_requires_hidden_produkt_paths_and_fresh_inputs(

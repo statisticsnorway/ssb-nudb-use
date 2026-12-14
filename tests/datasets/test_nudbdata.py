@@ -317,4 +317,6 @@ def test_microdata(
     MicroData("utd_hoeyeste_nus2000")
     MicroData("nus2000")
     MicroData("utd_record_type")
+    MicroData("vg_foerste_fullfoert_dato")
+    MicroData("utd_foreldres_utdnivaa_16aar_nus2000")
     MicroData("uh_univ_eller_hoegskole")

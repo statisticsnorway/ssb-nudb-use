@@ -1,43 +1,56 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import duckdb as db
-from nudb_config import settings
 
-
-def _can_use_original_fnr(variable: str, visiting: set[str] | None = None) -> bool:
-    """Conservatively allow fallback through dependencies without joins or lookups."""
-    visiting = set() if visiting is None else visiting
-    if variable in visiting or variable not in settings.variables:
-        return False
-    metadata = settings.variables[variable]
-    if not metadata.derived_from:
-        return True
-    if metadata.derived_join_keys or metadata.derived_uses_datasets:
-        return False
-    return all(
-        _can_use_original_fnr(dependency, visiting | {variable})
-        for dependency in metadata.derived_from or []
-    )
-
-
-def _generate_utd_hendelse_idents_view(
-    alias: str, connection: db.DuckDBPyConnection
-) -> None:
+if TYPE_CHECKING:
     from nudb_use.datasets.nudb_data import NudbData
 
-    queries = []
-    for name in ("igang", "avslutta", "eksamen"):
-        dataset = NudbData(name)
-        columns = dataset.get_available_cols()
-        snr = "snr" if "snr" in columns else "NULL::VARCHAR"
-        fnr = "fnr" if "fnr" in columns else "NULL::VARCHAR"
-        queries.append(
-            f"SELECT utd_hendelse_id, {snr} AS snr, {fnr} AS original_fnr "
-            f"FROM {dataset.alias}"
+
+def require_event_ids(dataset: NudbData) -> None:
+    """Reject missing or null identifiers in a contributing event dataset."""
+    if "utd_hendelse_id" not in dataset.get_available_cols():
+        raise ValueError(f"Dataset '{dataset.name}' lacks required utd_hendelse_id.")
+    if dataset.execute(
+        f"SELECT 1 FROM {dataset.alias} WHERE utd_hendelse_id IS NULL LIMIT 1"
+    ).fetchall():
+        raise ValueError(
+            f"MicroData requires non-null utd_hendelse_id values. "
+            f"Dataset '{dataset.name}' contains NULL event IDs."
         )
+
+
+def nonmissing(measure: str) -> str:
+    """Return a DuckDB predicate excluding missing observations."""
+    # Physical floating-point NaN can survive a SQL IS NOT NULL filter.
+    return f"""{measure} IS NOT NULL AND CASE
+        WHEN typeof({measure}) IN ('FLOAT', 'DOUBLE')
+        THEN NOT isnan(TRY_CAST({measure} AS DOUBLE))
+        ELSE TRUE END"""
+
+
+def store_person_measure(
+    connection: db.DuckDBPyConnection,
+    alias: str,
+    variable: str,
+    source: str,
+) -> None:
+    """Map SNR to current FNR and require one distinct observation per person."""
+    from nudb_use.datasets.nudb_data import NudbData
+
     mapping = NudbData("_snrkat_snr2fnr")
-    events = " UNION ".join(queries)
     connection.execute(f"""
-        CREATE VIEW {alias} AS
-        SELECT events.*, mapping.fnr AS mapped_fnr
-        FROM ({events}) AS events
-        LEFT JOIN {mapping.alias} AS mapping USING (snr)
+        CREATE OR REPLACE TABLE {alias} AS
+        SELECT DISTINCT person.fnr, obs.{variable},
+            obs.refdate AS utd_hendelse_dato_start,
+            obs.refdate AS utd_hendelse_dato_slutt
+        FROM ({source}) AS obs
+        JOIN {mapping.alias} AS person USING (snr)
+        WHERE person.fnr IS NOT NULL AND {nonmissing(f"obs.{variable}")}
     """)
+    if connection.execute(
+        f"SELECT 1 FROM {alias} GROUP BY fnr HAVING count(*) > 1 LIMIT 1"
+    ).fetchall():
+        connection.execute(f"DROP TABLE {alias}")
+        raise ValueError(f"Conflicting observations for '{variable}' per FNR.")

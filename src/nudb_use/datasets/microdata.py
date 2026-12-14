@@ -3,7 +3,6 @@ from typing import Any
 from nudb_use.datasets.nudb_data import NudbData
 from nudb_use.datasets.nudb_database import MICRODATA_PREFIX
 from nudb_use.datasets.nudb_database import show_nudb_datasets
-from nudb_use.datasets.utils import _EVENT_DATASETS
 
 
 def show_available_microdata_variables() -> list[str]:
@@ -24,20 +23,27 @@ def show_available_microdata_variables() -> list[str]:
 class MicroData(NudbData):
     """Lazy representation of a Microdata variable as an NUDB dataset.
 
-    Event datasets use ``utd_hendelse_id``; ``MicroData("fnr")`` maps events to
-    ``snrkat.fnr_naa``, falling back to reported FNR. Derives with join keys
-    ``["snr"]`` use FNR as their identifier; without explicit join keys,
-    depending only on SNR also selects FNR. These allow reported-FNR fallback
-    only when their dependencies have no join/dataset metadata and the
-    derive preserves input event rows. Otherwise they keep mapped FNRs only
-    and log a warning.
+    Each dataset has an identifier, a measure, utd_hendelse_dato_start and
+    utd_hendelse_dato_slutt. Missing measures are omitted. FIXED measures
+    have two empty DATE columns.
 
-    For person-level DATETIME measures named ``*fullfoert_dato`` or
-    ``*registrert*_dato``, start and stop equal the measure date. Other
-    measures retain their existing observation dates.
+    * Event source columns are FIXED on utd_hendelse_id. Shared columns
+      can be linked to highest education using this ID. The fnr measure
+      prefers snrkat.fnr_naa and falls back to the reported FNR.
+    * Variables starting with pers_ are excluded from MicroData.
+    * Event derivations are FIXED on utd_hendelse_id and include only
+      igang, avslutta or eksamen sources listed in derived_relevant_datasets.
+    * Highest education is EVENT on utd_hendelse_id from 1 October until
+      the day before the next observation per SNR. Missing measures leave
+      gaps. The last observation has an open end.
+    * Parental education is STATUS on the child's FNR on 1 October of the
+      latest education year. mor_fnr and far_fnr use current parent FNRs.
+    * Other derivations are FIXED on current FNR when configured as
+      relevant for utd_person with snr as their sole join key.
 
-    Rows with a null measure are omitted; empty strings, zero, and False are
-    retained.
+    Examples:
+        >>> data = MicroData("vg_foerste_fullfoert_dato")  # doctest: +SKIP
+        >>> data.to_csv("completion.csv")  # doctest: +SKIP
 
     Args:
         name: Name of the microdata variable.
@@ -60,17 +66,21 @@ class MicroData(NudbData):
                 f"Unrecognized Microdata Variable: {name}!\nAvailable variables:\n\t{available}"
             )
 
-        if attach_using_init:
-            for source in _EVENT_DATASETS:
-                dataset = NudbData(source)
-                missing = dataset.execute(
-                    f"SELECT 1 FROM {dataset.alias} WHERE utd_hendelse_id IS NULL LIMIT 1"
-                ).fetchone()
-                if missing is not None:
-                    raise ValueError(
-                        f"MicroData requires non-null utd_hendelse_id values. "
-                        f"Dataset '{source}' contains NULL event IDs."
-                    )
-
         microdata_name = MICRODATA_PREFIX + name
         super().__init__(microdata_name, attach_using_init, *args, **kwargs)
+
+    def to_csv(self, path_or_buf: Any = None, **kwargs: Any) -> str | None:
+        """Export CSV with a nudb_ prefix on the measure and no index by default.
+
+        Args:
+            path_or_buf: Destination file or buffer. Omit to return CSV text.
+            **kwargs: Additional pandas DataFrame.to_csv arguments.
+
+        Returns:
+            str | None: CSV text if no destination is supplied, otherwise None.
+        """
+        variable = self.name.removeprefix(MICRODATA_PREFIX)
+        kwargs.setdefault("index", False)
+        data = self.df().rename(columns={variable: f"nudb_{variable}"})
+        result: str | None = data.to_csv(path_or_buf, **kwargs)
+        return result

@@ -21,22 +21,10 @@ from nudb_use.datasets.eksamen import _generate_eksamen_hoeyeste_view
 from nudb_use.datasets.eksamen import _generate_eksamen_view
 from nudb_use.datasets.igang import _generate_igang_view
 from nudb_use.datasets.macros import _DUCKDB_MACROS
-from nudb_use.datasets.microdata_variables.derive_variables import DERIVE_VARIABLES
-from nudb_use.datasets.microdata_variables.derive_variables import (
-    _get_generator_derive_variable,
+from nudb_use.datasets.microdata_variables.education import (
+    _generate_education_intervals,
 )
-from nudb_use.datasets.microdata_variables.first_class_variables import (
-    FIRST_CLASS_VARIABLES,
-)
-from nudb_use.datasets.microdata_variables.first_class_variables import (
-    _generate_microdata_variable_rectype_view,
-)
-from nudb_use.datasets.microdata_variables.first_class_variables import (
-    _get_generator_first_class_variable,
-)
-from nudb_use.datasets.microdata_variables.identifiers import (
-    _generate_utd_hendelse_idents_view,
-)
+from nudb_use.datasets.microdata_variables.registry import _microdata_generators
 from nudb_use.datasets.nuskat import _generate_nuskat_table
 from nudb_use.datasets.old_nudb_data import _generate_f_utd_demografi_view
 from nudb_use.datasets.old_nudb_data import _generate_f_utd_kurs_view
@@ -108,29 +96,14 @@ class _NudbDatabase:
             "_snr2alder16": _generate_snr2alder16_view,
             "_snrkat_fnr2snr": _generate_snrkat_fnr2snr_view,
             "_snrkat_snr2fnr": _generate_snrkat_snr2fnr_view,
-            "_utd_hendelse_idents": _generate_utd_hendelse_idents_view,
-            "_utd_hendelse_snr": _get_generator_first_class_variable(
-                "snr", keep_original_fnr=True
-            ),
+            "_education_intervals": _generate_education_intervals,
             "_bof_unique_orgnrbed": _generate_bof_unique_orgnrbed_view,
             "_bof_unique_orgnr_foretak": _generate_bof_unique_orgnr_foretak_view,
             "_bof_eierforhold": _generate_bof_eierforhold_view,
-            # MicroData()
-            MICRODATA_PREFIX
-            + "utd_record_type": _generate_microdata_variable_rectype_view,
         }
 
-        # first class variable (MicroData)
-        for variable in FIRST_CLASS_VARIABLES:
-            self._dataset_generators[MICRODATA_PREFIX + variable] = (
-                _get_generator_first_class_variable(variable)
-            )
-
-        # derive variables (MicroData)
-        for variable in DERIVE_VARIABLES:
-            self._dataset_generators[MICRODATA_PREFIX + variable] = (
-                _get_generator_derive_variable(variable)
-            )
+        for variable, generator in _microdata_generators().items():
+            self._dataset_generators[MICRODATA_PREFIX + variable] = generator
 
         self._dataset_paths: dict[str, list[Path]] = {}
 
