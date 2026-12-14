@@ -21,10 +21,10 @@ from nudb_use.datasets.eksamen import _generate_eksamen_hoeyeste_view
 from nudb_use.datasets.eksamen import _generate_eksamen_view
 from nudb_use.datasets.igang import _generate_igang_view
 from nudb_use.datasets.macros import _DUCKDB_MACROS
-from nudb_use.datasets.microdata_variables.education import (
-    _generate_education_intervals,
-)
 from nudb_use.datasets.microdata_variables.registry import _microdata_generators
+from nudb_use.datasets.microdata_variables.utd_hoeyeste import (
+    _generate_utd_hoeyeste_intervals_view,
+)
 from nudb_use.datasets.nuskat import _generate_nuskat_table
 from nudb_use.datasets.old_nudb_data import _generate_f_utd_demografi_view
 from nudb_use.datasets.old_nudb_data import _generate_f_utd_kurs_view
@@ -96,7 +96,7 @@ class _NudbDatabase:
             "_snr2alder16": _generate_snr2alder16_view,
             "_snrkat_fnr2snr": _generate_snrkat_fnr2snr_view,
             "_snrkat_snr2fnr": _generate_snrkat_snr2fnr_view,
-            "_education_intervals": _generate_education_intervals,
+            "_utd_hoeyeste_intervals": _generate_utd_hoeyeste_intervals_view,
             "_bof_unique_orgnrbed": _generate_bof_unique_orgnrbed_view,
             "_bof_unique_orgnr_foretak": _generate_bof_unique_orgnr_foretak_view,
             "_bof_eierforhold": _generate_bof_eierforhold_view,

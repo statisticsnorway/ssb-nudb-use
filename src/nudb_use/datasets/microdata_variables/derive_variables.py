@@ -9,7 +9,7 @@ from nudb_use.datasets.microdata_variables.identifiers import store_person_measu
 from nudb_use.datasets.utils import _EVENT_DATASETS
 
 
-def _get_generator_event_derive(
+def _get_generator_derived_event_variable(
     variable: str, events: list[str]
 ) -> Callable[[str, db.DuckDBPyConnection], None]:
     def generate(alias: str, connection: db.DuckDBPyConnection) -> None:
@@ -55,7 +55,7 @@ def _get_generator_event_derive(
     return generate
 
 
-def _get_generator_derive_variable(
+def _get_generator_derived_person_variable(
     variable: str,
 ) -> Callable[[str, db.DuckDBPyConnection], None]:
     def generate(alias: str, connection: db.DuckDBPyConnection) -> None:

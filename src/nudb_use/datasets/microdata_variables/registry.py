@@ -4,15 +4,19 @@ import duckdb as db
 from nudb_config import settings
 
 from nudb_use.datasets.microdata_variables.derive_variables import (
-    _get_generator_derive_variable,
+    _get_generator_derived_event_variable,
 )
 from nudb_use.datasets.microdata_variables.derive_variables import (
-    _get_generator_event_derive,
+    _get_generator_derived_person_variable,
 )
-from nudb_use.datasets.microdata_variables.education import _get_education_generator
-from nudb_use.datasets.microdata_variables.education import _get_parents_generator
 from nudb_use.datasets.microdata_variables.first_class_variables import (
     _get_generator_first_class_variable,
+)
+from nudb_use.datasets.microdata_variables.utd_foreldres_utdnivaa import (
+    _get_generator_utd_foreldres_utdnivaa_variable,
+)
+from nudb_use.datasets.microdata_variables.utd_hoeyeste import (
+    _get_generator_utd_hoeyeste_variable,
 )
 from nudb_use.datasets.utils import _EVENT_DATASETS
 
@@ -27,15 +31,15 @@ def _microdata_generators() -> dict[str, Callable[[str, db.DuckDBPyConnection], 
         relevant = metadata.derived_relevant_datasets or []
         events = [dataset for dataset in _EVENT_DATASETS if dataset in relevant]
         if events:
-            generators[name] = _get_generator_event_derive(name, events)
+            generators[name] = _get_generator_derived_event_variable(name, events)
         elif metadata.derived_join_keys == ["snr"] and "utd_person" in relevant:
-            generators[name] = _get_generator_derive_variable(name)
+            generators[name] = _get_generator_derived_person_variable(name)
     for name in settings.datasets.utd_foreldres_utdnivaa.variables or []:
-        generators[name] = _get_parents_generator(name)
+        generators[name] = _get_generator_utd_foreldres_utdnivaa_variable(name)
     for name in ("mor_fnr", "far_fnr"):
-        generators[name] = _get_parents_generator(name)
+        generators[name] = _get_generator_utd_foreldres_utdnivaa_variable(name)
     for name in settings.datasets.utd_hoeyeste.variables or []:
-        generators[name] = _get_education_generator(name)
+        generators[name] = _get_generator_utd_hoeyeste_variable(name)
     for dataset in _EVENT_DATASETS:
         for name in settings.datasets[dataset].variables or []:
             generators[name] = _get_generator_first_class_variable(name)
