@@ -89,6 +89,7 @@ Expose the historical observations from utd_hoeyeste directly with person as uni
 - Assume the underlying dataset contains one highest-education observation per person per education year. (Dont make additional effort to deduplicate for example)
 - Introduce utd_hendelse_id_utd_hoeyeste as a special measure containing the original education event identifier.
 - Give this linking variable the same identifier and temporality as the remaining highest-education variables.
+
 For example:
 
 | fnr |	utd_hoeyeste_nus2000 |	START|	STOP|
@@ -224,6 +225,7 @@ On main:
 - Register a generator for each candidate variable.
 - Check actual source-column availability at runtime.
 - Cache the combined available source columns in AVAILABLE_VARIABLES.
+
 On the branch:
 - Build a central generator registry using settings.datasets and settings.variables.
 - Determine variable category, eligibility, relevant datasets and source precedence during initialization.
