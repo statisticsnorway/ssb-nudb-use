@@ -90,6 +90,7 @@ Expose the historical observations from utd_hoeyeste directly with person as uni
 - Introduce utd_hendelse_id_utd_hoeyeste as a special measure containing the original education event identifier.
 - Give this linking variable the same identifier and temporality as the remaining highest-education variables.
 For example:
+
 | fnr |	utd_hoeyeste_nus2000 |	START|	STOP|
 |---|---|---|---|
 | A |	211111 |	2010-10-01 |	2013-09-30 |
