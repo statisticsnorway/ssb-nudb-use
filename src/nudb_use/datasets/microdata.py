@@ -27,15 +27,16 @@ class MicroData(NudbData):
     utd_hendelse_dato_slutt. Missing measures are omitted. FIXED measures
     have two empty DATE columns.
 
-    * Event source columns are FIXED on utd_hendelse_id. Shared columns
-      can be linked to highest education using this ID. The fnr measure
+    * Event source columns are FIXED on utd_hendelse_id. The fnr measure
       prefers snrkat.fnr_naa and falls back to the reported FNR.
     * Variables starting with pers_ are excluded from MicroData.
     * Event derivations are FIXED on utd_hendelse_id and include only
       igang, avslutta or eksamen sources listed in derived_relevant_datasets.
-    * Highest education is EVENT on utd_hendelse_id from 1 October until
+    * Highest education is EVENT on current FNR from 1 October until
       the day before the next observation per SNR. Missing measures leave
-      gaps. The last observation has an open end.
+      gaps. The last observation has an open end. The measure
+      utd_hendelse_id_utd_hoyeste links each period to the source event
+      via its utd_hendelse_id.
     * Parental education is STATUS on the child's FNR on 1 October of the
       latest education year. mor_fnr and far_fnr use current parent FNRs.
     * Other derivations are FIXED on current FNR when configured as

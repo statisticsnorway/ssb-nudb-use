@@ -181,13 +181,47 @@ def test_event_id_only_required_for_contributing_sources(
 
 def test_highest_education_intervals(microdata_sources: db.DuckDBPyConnection) -> None:
     date = datetime.date
-    result = MicroData("utd_hoeyeste_nus2000").sql().order("utd_hendelse_id")
+    microdata_sources.execute("""
+        INSERT INTO nudb_data_utd_hoeyeste VALUES (5, 'c', '2023', '4', 'other')
+    """)
+    result = (
+        MicroData("utd_hoeyeste_nus2000").sql().order("fnr, utd_hendelse_dato_start")
+    )
     assert result.fetchall() == [
-        (1, "1", date(2019, 10, 1), date(2021, 9, 30)),
-        (3, "3", date(2025, 10, 1), None),
-        (4, "2", date(2020, 10, 1), None),
+        ("111", "1", date(2019, 10, 1), date(2021, 9, 30)),
+        ("111", "3", date(2025, 10, 1), None),
+        ("222", "2", date(2020, 10, 1), None),
     ]
     assert len(MicroData("utd_hoeyeste_aar").df()) == 4
+
+
+def test_highest_education_event_link(microdata_sources: db.DuckDBPyConnection) -> None:
+    name = "utd_hendelse_id_utd_hoyeste"
+    assert name in show_available_microdata_variables()
+    link = MicroData(name)
+    years = MicroData("utd_hoeyeste_aar")
+    events = MicroData("utd_record_type")
+    assert link.get_available_cols() == [
+        "fnr",
+        name,
+        "utd_hendelse_dato_start",
+        "utd_hendelse_dato_slutt",
+    ]
+    assert microdata_sources.sql(f"""
+        SELECT link.fnr, years.utd_hoeyeste_aar, link.{name}, events.utd_record_type
+        FROM {link.alias} AS link
+        JOIN {years.alias} AS years
+          ON link.fnr = years.fnr
+         AND link.utd_hendelse_dato_start = years.utd_hendelse_dato_start
+         AND link.utd_hendelse_dato_slutt IS NOT DISTINCT FROM years.utd_hendelse_dato_slutt
+        JOIN {events.alias} AS events ON link.{name} = events.utd_hendelse_id
+        ORDER BY link.{name}
+    """).fetchall() == [
+        ("111", "2019", 1, "igang"),
+        ("111", "2021", 2, "avslutta"),
+        ("111", "2025", 3, "avslutta"),
+        ("222", "2020", 4, "eksamen"),
+    ]
 
 
 def test_shared_column_uses_event_sources(
@@ -202,12 +236,18 @@ def test_shared_column_uses_event_sources(
     ]
 
 
-def test_parent_snapshot_and_mapping(microdata_sources: db.DuckDBPyConnection) -> None:
+def test_only_event_link_requires_event_ids(
+    microdata_sources: db.DuckDBPyConnection,
+) -> None:
     microdata_sources.execute(
         "UPDATE nudb_data_utd_hoeyeste SET utd_hendelse_id = NULL"
     )
     with pytest.raises(ValueError, match="utd_hendelse_id"):
-        MicroData("utd_hoeyeste_aar")
+        MicroData("utd_hendelse_id_utd_hoyeste")
+    assert len(MicroData("utd_hoeyeste_aar").df()) == 4
+
+
+def test_parent_snapshot_and_mapping(microdata_sources: db.DuckDBPyConnection) -> None:
     ref = datetime.date(2025, 10, 1)
     assert MicroData("mor_fnr").sql().fetchall() == [("111", "222", ref, ref)]
     assert MicroData("far_fnr").sql().fetchall() == [("222", "111", ref, ref)]

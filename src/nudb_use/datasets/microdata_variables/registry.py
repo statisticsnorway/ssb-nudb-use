@@ -15,6 +15,7 @@ from nudb_use.datasets.microdata_variables.first_class_variables import (
 from nudb_use.datasets.microdata_variables.utd_foreldres_utdnivaa import (
     _get_generator_utd_foreldres_utdnivaa_variable,
 )
+from nudb_use.datasets.microdata_variables.utd_hoeyeste import UTD_HOEYESTE_EVENT_ID
 from nudb_use.datasets.microdata_variables.utd_hoeyeste import (
     _get_generator_utd_hoeyeste_variable,
 )
@@ -43,7 +44,10 @@ def _microdata_generators() -> dict[str, Callable[[str, db.DuckDBPyConnection], 
         generators[name] = _get_generator_utd_foreldres_utdnivaa_variable(name)
     for name in ("mor_fnr", "far_fnr"):
         generators[name] = _get_generator_utd_foreldres_utdnivaa_variable(name)
-    for name in settings.datasets.utd_hoeyeste.variables or []:
+    for name in [
+        *(settings.datasets.utd_hoeyeste.variables or []),
+        UTD_HOEYESTE_EVENT_ID,
+    ]:
         generators[name] = _get_generator_utd_hoeyeste_variable(name)
     for dataset in _EVENT_DATASETS:
         for name in settings.datasets[dataset].variables or []:

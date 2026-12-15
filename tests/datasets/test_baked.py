@@ -134,22 +134,35 @@ def test_baked_hoeyeste_filters_invalid_snr(baked_mounts: tuple[Path, Path]) -> 
     assert highest.df()["snr"].tolist() == ["Ab12cD3"]
 
 
-def test_baked_microdata_intervals(baked_mounts: tuple[Path, Path]) -> None:
+def test_baked_microdata_intervals(
+    baked_mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def snrkat(alias: str, connection: db.DuckDBPyConnection) -> None:
+        connection.execute(
+            f"CREATE VIEW {alias} AS SELECT 'Ab12cD3' AS snr, '001' AS fnr_naa"
+        )
+
+    monkeypatch.setitem(nudb_database._dataset_generators, "snrkat", snrkat)
     _, external = baked_mounts
     path = external / "klargjorte-data" / "bakt" / "utd-hoeyeste_p2026-01-01_v1.parquet"
     pd.DataFrame(
         {
             "snr": ["Ab12cD3", "Ab12cD3"],
-            "utd_hendelse_id": pd.array([2, 1], dtype="UInt64"),
+            "utd_hendelse_id": pd.array([2**63 + 1, 1], dtype="UInt64"),
             "utd_hoeyeste_aar": ["2024", "2020"],
         }
     ).to_parquet(path, index=False)
 
-    rows = MicroData("utd_hoeyeste_aar").sql().order("utd_hendelse_id").fetchall()
+    rows = (
+        MicroData("utd_hoeyeste_aar").sql().order("utd_hendelse_dato_start").fetchall()
+    )
     assert rows == [
-        (1, "2020", date(2020, 10, 1), date(2024, 9, 30)),
-        (2, "2024", date(2024, 10, 1), None),
+        ("001", "2020", date(2020, 10, 1), date(2024, 9, 30)),
+        ("001", "2024", date(2024, 10, 1), None),
     ]
+    csv = MicroData("utd_hendelse_id_utd_hoyeste").to_csv()
+    assert csv is not None
+    assert "001,9223372036854775809,2024-10-01," in csv.splitlines()
 
 
 def test_bake_requires_hidden_produkt_paths_and_fresh_inputs(
