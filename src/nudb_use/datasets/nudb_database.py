@@ -53,6 +53,10 @@ from nudb_use.datasets.utd_hoeyeste import _generate_utd_hoeyeste_last_view
 from nudb_use.datasets.utd_hoeyeste import _generate_utd_hoeyeste_view
 
 from nudb_use.datasets.gr_nasjprov import _generate_gr_nasjprov_view
+from nudb_use.datasets.gr_karakterer import _generate_gr_karakterer_view
+from nudb_use.datasets.vg_karakterer import _generate_vg_karakterer_view
+from nudb_use.datasets.vg_vitnemaal import _generate_vg_vitnemaal_view
+from nudb_use.datasets.vg_vitnemaal_karakterer import _generate_vg_vitnemaal_karakterer_view
 
 from nudb_use.metadata.nudb_config.map_get_dtypes import DTYPE_MAPPINGS
 from nudb_use.metadata.nudb_config.map_get_dtypes import STRING_DTYPE_NAME
@@ -98,6 +102,10 @@ class _NudbDatabase:
             "bu_igang": _generate_bu_igang_table,
             "utd_forloep": _generate_utd_forloep_view,
             "gr_nasjprov": _generate_gr_nasjprov_view,
+            "gr_karakterer": _generate_gr_karakterer_view,
+            "vg_karakterer": _generate_vg_karakterer_view,
+            "vg_vitnemaal": _generate_vg_vitnemaal_view,
+            "vg_vitnemaal_karakterer": _generate_vg_vitnemaal_karakterer_view,
             # Old NUDB
             "f_utd_kurs": _generate_f_utd_kurs_view,
             "f_utd_person": _generate_f_utd_person_view,
