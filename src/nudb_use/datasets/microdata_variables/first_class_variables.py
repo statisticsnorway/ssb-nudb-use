@@ -5,7 +5,7 @@ from nudb_config import settings
 
 from nudb_use.nudb_logger import logger
 
-EXCLUDE_VARS = ["utd_hendelse_id", "utd_aktivitet_slutt", "uh_eksamen_dato"]
+EXCLUDE_VARS = ["utd_hendelse_id"]
 
 # Get all first class variable. I.e., variables which aren't
 # derived, but are stored on the data

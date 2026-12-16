@@ -1,0 +1,52 @@
+"""Select MicroData sources and distinguish public measures from internal inputs."""
+
+from nudb_config import settings
+
+from nudb_use.datasets.utils import _EVENT_DATASETS
+
+MICRODATA_PREFIX = "_microdata_"
+BU_EVENT_ID = "utd_hendelse_id_utd_hoeyeste"
+EVENT_COLUMNS = {
+    col for name in _EVENT_DATASETS for col in settings.datasets[name].variables or []
+}
+# Shared columns keep their event source. BU takes precedence over parental education.
+BU_COLUMNS = (set(settings.datasets.utd_hoeyeste.variables or []) - EVENT_COLUMNS) | {
+    BU_EVENT_ID
+}
+
+
+def _deliverable(name: str) -> bool:
+    # NUDB does not own pers_ variables. Keep SNR and provenance internal.
+    return not (
+        name.startswith("pers_")
+        or "snr" in name.split("_")
+        or name in {"nudb_dataset_id", "utd_hendelse_id"}
+    )
+
+
+PARENT_COLUMNS = (
+    set(settings.datasets.utd_foreldres_utdnivaa.variables or []) - EVENT_COLUMNS
+)
+EDUCATION_COLUMNS = {
+    name
+    for name in BU_COLUMNS | PARENT_COLUMNS | {"mor_fnr", "far_fnr"}
+    if _deliverable(name)
+}
+
+
+def _event_variable_name(name: str) -> str:
+    # Recursive derivations still need event-level inputs, even when the
+    # public measure is person-level or the input is excluded from delivery.
+    metadata = settings.variables[name]
+    relevant = metadata.derived_relevant_datasets or []
+    if (
+        _deliverable(name)
+        and name not in EDUCATION_COLUMNS
+        and (
+            name in EVENT_COLUMNS
+            or set(_EVENT_DATASETS).intersection(relevant)
+            or ("utd_person" in relevant and metadata.derived_join_keys == ["snr"])
+        )
+    ):
+        return MICRODATA_PREFIX + name
+    return "_event_input_" + name

@@ -1,7 +1,8 @@
 from typing import Any
 
+from nudb_use.datasets.microdata_variables.selection import EDUCATION_COLUMNS
+from nudb_use.datasets.microdata_variables.selection import MICRODATA_PREFIX
 from nudb_use.datasets.nudb_data import NudbData
-from nudb_use.datasets.nudb_database import MICRODATA_PREFIX
 from nudb_use.datasets.nudb_database import show_nudb_datasets
 from nudb_use.datasets.utils import _EVENT_DATASETS
 
@@ -24,6 +25,10 @@ def show_available_microdata_variables() -> list[str]:
 class MicroData(NudbData):
     """Lazy representation of a Microdata variable as an NUDB dataset.
 
+    Highest education uses FNR and periods starting on 1 October. The
+    measure utd_hendelse_id_utd_hoeyeste links each period to its event.
+    Parental education uses the child's FNR and a common snapshot date.
+
     Args:
         name: Name of the microdata variable.
         attach_using_init: Whether to attach the dataset during initialization.
@@ -45,7 +50,7 @@ class MicroData(NudbData):
                 f"Unrecognized Microdata Variable!\nAvailable variables:\n\t{available}"
             )
 
-        if attach_using_init:
+        if attach_using_init and name not in EDUCATION_COLUMNS:
             for source in _EVENT_DATASETS:
                 dataset = NudbData(source)
                 missing = dataset.execute(

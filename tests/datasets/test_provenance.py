@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ from nudb_use.datasets import NudbData
 from nudb_use.datasets import bof
 from nudb_use.datasets import nudb_database as database_module
 from nudb_use.datasets.microdata import MicroData
+from nudb_use.datasets.microdata import show_available_microdata_variables
 from nudb_use.datasets.nudb_database import _NudbDatabase
 from nudb_use.paths import latest
 from nudb_use.variables import derive
@@ -487,7 +489,7 @@ def test_microdata_rejects_a_source_with_null_event_ids(
         MicroData("utd_record_type")
 
 
-def test_microdata_provenance_is_an_unmodified_event_variable(
+def test_microdata_source_priority(
     database: _NudbDatabase,
 ) -> None:
     for event_id, name in enumerate(("igang", "avslutta", "eksamen"), start=1):
@@ -498,6 +500,7 @@ def test_microdata_provenance_is_an_unmodified_event_variable(
                 {
                     "utd_hendelse_id": [event_id],
                     "nudb_dataset_id": [f"original_{name}"],
+                    "utd_studieland": ["000"],
                     "utd_skoleaar_start": ["2010"],
                     "utd_aktivitet_slutt": pd.to_datetime(["2010-06-01"]),
                     "uh_eksamen_dato": pd.to_datetime(["2010-06-01"]),
@@ -505,14 +508,64 @@ def test_microdata_provenance_is_an_unmodified_event_variable(
                 }
             ),
         )
-    result = MicroData("nudb_dataset_id").df().sort_values("utd_hendelse_id")
-    assert result["nudb_dataset_id"].tolist() == [
-        "original_igang",
-        "original_avslutta",
-        "original_eksamen",
+    available = show_available_microdata_variables()
+    assert {
+        "utd_erutland",
+        "vg_foerste_fullfoert_dato",
+        "utd_hendelse_id_utd_hoeyeste",
+    } <= set(available)
+    for name in ("nudb_dataset_id", "snr", "pers_kjoenn", "utd_hendelse_id"):
+        assert name not in available
+        with pytest.raises(ValueError, match="Unrecognized"):
+            MicroData(name)
+    assert "nudb_dataset_id" not in MicroData("utd_record_type").df().columns
+    # This column also exists on BU. Event data must take precedence.
+    assert sorted(MicroData("utd_studieland").df()["utd_hendelse_id"]) == [1, 2, 3]
+
+
+def test_microdata_education_periods(database: _NudbDatabase) -> None:
+    _input(
+        database, "snrkat", pd.DataFrame({"snr": ["a", "b"], "fnr_naa": ["111", "222"]})
+    )
+    _input(
+        database,
+        "utd_hoeyeste",
+        pd.DataFrame(
+            {
+                "snr": ["a", "b", "a"],
+                "utd_hoeyeste_aar": ["2021", "2019", "2018"],
+                "utd_hendelse_id": [2, 3, 1],
+                "utd_hoeyeste_nus2000": [None, "B", "A"],
+            }
+        ),
+    )
+    _input(
+        database,
+        "utd_foreldres_utdnivaa",
+        pd.DataFrame(
+            {
+                "snr": ["a"],
+                "mor_snr": ["b"],
+                "utd_hoeyeste_mor_nus2000": ["B"],
+            }
+        ),
+    )
+    start, stop, ref = date(2018, 10, 1), date(2021, 9, 30), date(2021, 10, 1)
+    assert MicroData("utd_hendelse_id_utd_hoeyeste").sql().order(
+        "utd_hendelse_id_utd_hoeyeste"
+    ).fetchall() == [
+        ("111", 1, start, stop),
+        ("111", 2, ref, None),
+        ("222", 3, date(2019, 10, 1), None),
     ]
-    assert result["utd_hendelse_id"].tolist() == [1, 2, 3]
-    assert "nudb_dataset_id" not in MicroData("snr").df().columns
+    assert MicroData("utd_hoeyeste_nus2000").sql().order("fnr").fetchall() == [
+        ("111", "A", start, stop),
+        ("222", "B", date(2019, 10, 1), None),
+    ]
+    assert MicroData("mor_fnr").sql().fetchall() == [("111", "222", ref, ref)]
+    assert MicroData("utd_hoeyeste_mor_nus2000").sql().fetchall() == [
+        ("111", "B", ref, ref)
+    ]
 
 
 def test_bof_views_track_source_snapshots(

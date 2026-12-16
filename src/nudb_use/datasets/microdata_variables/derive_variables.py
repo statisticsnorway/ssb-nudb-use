@@ -6,6 +6,7 @@ from nudb_config import settings
 from nudb_use.datasets.microdata_variables.first_class_variables import (
     _get_available_variables,
 )
+from nudb_use.datasets.microdata_variables.selection import _event_variable_name
 from nudb_use.nudb_logger import logger
 
 EXCLUDE_VARS = ["utd_hendelse_id"]
@@ -32,7 +33,7 @@ def _get_generator_derive_variable(
         connection: db.DuckDBPyConnection,
     ) -> None:
 
-        from nudb_use.datasets.microdata import MicroData  # avoid circular import
+        from nudb_use.datasets.nudb_data import NudbData
         from nudb_use.variables import derive
 
         need = settings.variables[variable].derived_from
@@ -58,12 +59,7 @@ def _get_generator_derive_variable(
         # Also, I (Kjell) suspect the derive.<variable>() call is going to be more
         # expensive anyways...
 
-        aliases = []
-        for dvar in need:
-            mdat = MicroData(
-                dvar
-            )  # the call to MicroData() doesn't only retrieve the alias, but also initializes the dataset (if needed)
-            aliases.append(mdat.alias)
+        aliases = [NudbData(_event_variable_name(dvar)).alias for dvar in need]
 
         # we should have no missing values in the keys, and all keys should be present in all microdata variable datasets.
         # so INNER, LEFT, RIGHT and FULL JOIN should all yield the same results. Here we use a FULL JOIN just in case...

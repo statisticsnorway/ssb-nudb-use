@@ -25,6 +25,9 @@ from nudb_use.datasets.microdata_variables.derive_variables import DERIVE_VARIAB
 from nudb_use.datasets.microdata_variables.derive_variables import (
     _get_generator_derive_variable,
 )
+from nudb_use.datasets.microdata_variables.education_variables import (
+    _get_generator_education_variable,
+)
 from nudb_use.datasets.microdata_variables.first_class_variables import (
     FIRST_CLASS_VARIABLES,
 )
@@ -34,6 +37,9 @@ from nudb_use.datasets.microdata_variables.first_class_variables import (
 from nudb_use.datasets.microdata_variables.first_class_variables import (
     _get_generator_first_class_variable,
 )
+from nudb_use.datasets.microdata_variables.selection import EDUCATION_COLUMNS
+from nudb_use.datasets.microdata_variables.selection import MICRODATA_PREFIX
+from nudb_use.datasets.microdata_variables.selection import _event_variable_name
 from nudb_use.datasets.nuskat import _generate_nuskat_table
 from nudb_use.datasets.old_nudb_data import _generate_f_utd_demografi_view
 from nudb_use.datasets.old_nudb_data import _generate_f_utd_kurs_view
@@ -58,7 +64,6 @@ from nudb_use.nudb_logger import logger
 if TYPE_CHECKING:
     from nudb_use.datasets.nudb_data import NudbData
 
-MICRODATA_PREFIX = "_microdata_"
 STRING_DTYPE = DTYPE_MAPPINGS["pandas"][STRING_DTYPE_NAME]
 GeneratorFunc = Callable[..., None] | Callable[[str, db.DuckDBPyConnection], None]
 
@@ -113,14 +118,19 @@ class _NudbDatabase:
 
         # first class variable (MicroData)
         for variable in FIRST_CLASS_VARIABLES:
-            self._dataset_generators[MICRODATA_PREFIX + variable] = (
+            self._dataset_generators[_event_variable_name(variable)] = (
                 _get_generator_first_class_variable(variable)
             )
 
         # derive variables (MicroData)
         for variable in DERIVE_VARIABLES:
-            self._dataset_generators[MICRODATA_PREFIX + variable] = (
+            self._dataset_generators[_event_variable_name(variable)] = (
                 _get_generator_derive_variable(variable)
+            )
+
+        for variable in EDUCATION_COLUMNS:
+            self._dataset_generators[MICRODATA_PREFIX + variable] = (
+                _get_generator_education_variable(variable)
             )
 
         self._dataset_paths: dict[str, list[Path]] = {}
