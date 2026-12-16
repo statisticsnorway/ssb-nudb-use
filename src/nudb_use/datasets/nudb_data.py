@@ -65,6 +65,8 @@ class NudbData:
         **kwargs: Named arguments passed on to the dataset generator.
 
     Raises:
+        FileNotFoundError: If required source files are missing. Check bucket mounts
+            and configured path date limits.
         ValueError: If the dataset name isn't recognized.
     """
 
@@ -90,10 +92,23 @@ class NudbData:
                 )
 
             existing = nudb_database._datasets.get(name)
+            self._bof_date_limits = (
+                (
+                    settings.options.paths_max_period_date,
+                    settings.options.paths_max_creation_date,
+                )
+                if name.startswith("_bof_")
+                and name not in nudb_database._parquet_overrides
+                else None
+            )
+            # Rebuild historical BOF views when the eligible snapshots change.
+            cached = existing
+            if cached is not None and cached._bof_date_limits != self._bof_date_limits:
+                cached = None
             baked_options = _current_baked_options(name)
-            if existing is not None and existing._baked_options == baked_options:
+            if cached is not None and cached._baked_options == baked_options:
                 logger.info("Dataset is already initialized!")
-                self._copy_attributes_from_existing(existing)
+                self._copy_attributes_from_existing(cached)
                 return
 
             self._baked_options = baked_options
@@ -102,9 +117,9 @@ class NudbData:
                 if baked_options is not None and baked_options[0]
                 else None
             )
-            if existing is not None and existing._baked_path == self._baked_path:
-                existing._baked_options = baked_options
-                self._copy_attributes_from_existing(existing)
+            if cached is not None and cached._baked_path == self._baked_path:
+                cached._baked_options = baked_options
+                self._copy_attributes_from_existing(cached)
                 return
 
             self.name: str = name

@@ -8,6 +8,7 @@ from pandas.api.types import pandas_dtype
 from nudb_use.datasets.nudb_data import NudbData
 from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.nudb_logger import logger
+from nudb_use.variables.derive.all_data_helpers import _warn_if_empty_left
 from nudb_use.variables.derive.derive_decorator import wrap_derive
 
 STRING_DTYPE: ExtensionDtype | np_dtype[np_generic] = pandas_dtype(
@@ -69,6 +70,7 @@ def _derive_utd_foreldres_utdnivaa_var(df: pd.DataFrame, *, varname: str) -> pd.
             T1.snr = T2.snr;
     """).df()
 
+    _warn_if_empty_left(varname, df)
     result = df.merge(right=mapping, on="snr", how="left", validate="m:1")
 
     if result.shape[0] > df.shape[0]:

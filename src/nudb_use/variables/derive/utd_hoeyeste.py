@@ -10,6 +10,7 @@ from pandas.api.types import pandas_dtype
 from nudb_use.datasets import NudbData
 from nudb_use.datasets.nudb_database import nudb_database
 from nudb_use.nudb_logger import logger
+from nudb_use.variables.derive.all_data_helpers import _warn_if_empty_left
 from nudb_use.variables.derive.derive_decorator import wrap_derive
 
 __all__ = ["utd_hoeyeste_nus2000", "utd_hoeyeste_rangering"]
@@ -95,6 +96,7 @@ def utd_hoeyeste_nus2000(df: pd.DataFrame, year_col: str | None = None) -> pd.Se
             CAST(T2.{year_col_right} AS INTEGER) <= T1.{year_col_right};
     """).df()
 
+    _warn_if_empty_left(varname, df)
     result = df.merge(
         right=mapping, on=["snr", year_col_right], how="left", validate="m:1"
     )

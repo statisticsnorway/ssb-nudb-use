@@ -125,3 +125,16 @@ def test_hide_reveal_produkt_path(monkeypatch: Any) -> None:
     latest._reveal_produkt_paths()  # run twice to check both branches
     latest._reveal_produkt_paths()
     assert produkt in latest.POSSIBLE_PATHS
+
+
+def test_missing_external_dataset_reports_configured_mount(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(latest, "POSSIBLE_PATHS", [])
+    monkeypatch.setattr(latest, "SHARED_ROOT_EXTERNAL", str(tmp_path))
+    dataset = latest.settings.datasets.bof_situttak
+    with pytest.raises(FileNotFoundError, match=r"bof_situttak.*mount") as exc:
+        latest.latest_shared_path("bof_situttak")
+    assert str(tmp_path / dataset.team / dataset.bucket / dataset.path_glob) in str(
+        exc.value
+    )

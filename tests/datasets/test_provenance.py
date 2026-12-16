@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ from nudb_use.datasets.microdata import MicroData
 from nudb_use.datasets.nudb_database import _NudbDatabase
 from nudb_use.paths import latest
 from nudb_use.variables import derive
+from nudb_use.variables.derive.derive_decorator import DeriveError
 
 
 @pytest.fixture
@@ -533,20 +535,68 @@ def test_bof_views_track_source_snapshots(
         }
     ).to_parquet(new_path)
     monkeypatch.setattr(
-        bof,
-        "_get_all_bof_situttak_october_paths",
-        lambda want_cols=None: (
-            [new_path] if want_cols == bof.WANT_COLS_LATEST else [old_path, new_path]
-        ),
+        bof, "_configured_dataset_globs", lambda dataset: [(tmp_path, "*.parquet")]
     )
-
     ownership = NudbData("_bof_eierforhold").df().sort_values("bof_period_date")
     assert ownership["bof_eierforhold"].tolist() == ["1", "4"]
     assert ownership["nudb_dataset_id"].tolist() == [
         f"{old_path.stem}>_bof_eierforhold",
         f"{new_path.stem}>_bof_eierforhold",
     ]
+    monkeypatch.setattr(settings.options, "paths_max_period_date", datetime(2014, 1, 1))
+    assert NudbData("_bof_eierforhold").df()["bof_eierforhold"].tolist() == ["1"]
+    inputs = pd.DataFrame({"orgnr_foretak": ["111111111"], "orgnrbed": ["bed-a"]})
+    assert derive.bof_eierforhold(inputs)["bof_eierforhold"].tolist() == ["1"]
+    monkeypatch.setattr(settings.options, "paths_max_period_date", None)
+    assert derive.bof_eierforhold(inputs)["bof_eierforhold"].tolist() == ["4"]
     for name in ("_bof_unique_orgnrbed", "_bof_unique_orgnr_foretak"):
         assert NudbData(name).df()["nudb_dataset_id"].tolist() == [
             f"{new_path.stem}>{name}"
         ]
+
+
+def test_missing_bof_mount_and_named_parquet_override(
+    database: _NudbDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(latest, "SHARED_ROOT_EXTERNAL", str(tmp_path))
+    name = "_bof_eierforhold"
+    with pytest.raises(FileNotFoundError, match=r"bof_situttak.*mount") as exc:
+        NudbData(name)
+    assert settings.datasets.bof_situttak.bucket in str(exc.value)
+    assert name not in database._datasets
+
+    df = pd.DataFrame({"orgnr_foretak": ["111"]})
+    with pytest.raises(DeriveError, match=r"bof_situttak.*mount"):
+        derive.bof_eierforhold(df)
+
+    path = tmp_path / "ownership.parquet"
+    df.assign(orgnrbed="222", bof_eierforhold="4").to_parquet(path)
+    NudbData.from_parquet(path, name=name, force=True)
+    assert derive.bof_eierforhold(df)["bof_eierforhold"].tolist() == ["4"]
+
+
+def test_bof_ownership_requires_at_least_one_supported_schema(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bof, "_bof_monthly_paths", lambda: [])
+    with pytest.raises(ValueError, match="columns needed to derive bof_eierforhold"):
+        NudbData("_bof_eierforhold")
+    assert "_bof_eierforhold" not in database._datasets
+
+
+def test_bof_sector_prefixes(
+    database: _NudbDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "bof_p2025-10_v1.parquet"
+    pd.DataFrame(
+        {
+            "org_nr": ["111", "222", "333", "444", "555"],
+            "orgnrbed": "999",
+            "org_form": "",
+            "sektor_2014": ["1100", "6100", "1500", "6500", "6500"],
+            "undersektor_2014": ["", "", "", "", "007"],
+        }
+    ).to_parquet(path)
+    monkeypatch.setattr(bof, "_bof_monthly_paths", lambda: [path])
+    ownership = NudbData("_bof_eierforhold").df().sort_values("orgnr_foretak")
+    assert ownership["bof_eierforhold"].tolist() == ["1", "1", "4", "4", "5"]

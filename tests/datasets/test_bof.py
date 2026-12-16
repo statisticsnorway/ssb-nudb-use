@@ -1,11 +1,13 @@
 import shutil
+from datetime import UTC
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pandas as pd
+import pytest
 from nudb_config import settings
 
 from nudb_use.datasets import bof as bof_module
@@ -27,7 +29,8 @@ def test_generate_bof_unique_orgnr_foretak_view_uses_latest_placement_cte(
 
     monkeypatch.setattr(
         "nudb_use.datasets.bof._bof_latest_orgnr_placement_ctes_sql",
-        lambda relevant_orgnr_cte=None, alias="": """
+        lambda relevant_orgnr_cte=None, alias="", paths=None: (
+            """
             latest_placement AS (
                 SELECT '111111111' AS orgnr, 'foretak' AS orgnr_type,
                        'bof_p2025-10_v1' AS nudb_dataset_id
@@ -35,7 +38,8 @@ def test_generate_bof_unique_orgnr_foretak_view_uses_latest_placement_cte(
                 SELECT '222222222' AS orgnr, 'orgnrbed' AS orgnr_type,
                        'bof_p2025-10_v1' AS nudb_dataset_id
             )
-        """,
+        """
+        ),
     )
 
     _generate_bof_unique_orgnr_foretak_view(
@@ -61,7 +65,7 @@ def test_generate_bof_unique_orgnr_foretak_view_creates_empty_view_when_no_paths
 
     monkeypatch.setattr(
         "nudb_use.datasets.bof._bof_latest_orgnr_placement_ctes_sql",
-        lambda relevant_orgnr_cte=None, alias="": None,
+        lambda relevant_orgnr_cte=None, alias="", paths=None: None,
     )
 
     _generate_bof_unique_orgnr_foretak_view(
@@ -129,7 +133,9 @@ def test_bof_connection_lookup_sql_parts_builds_union_and_latest_cte(
     monkeypatch.setattr(
         bof_module,
         "_bof_latest_orgnr_placement_ctes_sql",
-        lambda relevant_orgnr_cte=None, alias="": f"latest_placement AS (SELECT '{relevant_orgnr_cte}' AS source)",
+        lambda relevant_orgnr_cte=None, alias="", paths=None: (
+            f"latest_placement AS (SELECT '{relevant_orgnr_cte}' AS source)"
+        ),
     )
     monkeypatch.setattr(  # _bof_connection_lookup_sql_parts calls _nudb_read_parquet
         bof_module, "_nudb_read_parquet", lambda path, alias: f"read_parquet('{path}')"
@@ -162,7 +168,9 @@ def test_bof_connection_lookup_sql_parts_returns_none_without_inputs(
     monkeypatch.setattr(
         bof_module,
         "_bof_latest_orgnr_placement_ctes_sql",
-        lambda relevant_orgnr_cte=None, alias="": "latest_placement AS (SELECT 1)",
+        lambda relevant_orgnr_cte=None, alias="", paths=None: (
+            "latest_placement AS (SELECT 1)"
+        ),
     )
 
     assert (
@@ -253,64 +261,42 @@ def test_bof_connection_lookup_sql_builders_return_none_without_shared_parts(
 
 
 def test_get_all_bof_situttak_october_paths_filters_and_adds_first_last(
-    monkeypatch: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    _get_all_bof_situttak_october_paths.cache_clear()
-
-    workdir = Path.cwd() / f".pytest-bof-{uuid4().hex}"
-    shared_root = workdir / "shared"
-    bof_bucket = shared_root / "bof-team" / "bof-bucket"
-    bof_bucket.mkdir(parents=True)
-
-    first = bof_bucket / "bof_p2025-01-01_v1.parquet"
-    october = bof_bucket / "bof_p2025-10-01_v1.parquet"
-    last_without_cols = bof_bucket / "bof_p2025-12-01_v1.parquet"
-    for path in [first, october, last_without_cols]:
+    monkeypatch.setattr(
+        bof_module,
+        "_configured_dataset_globs",
+        lambda dataset: [(tmp_path, "*.parquet")],
+    )
+    first = tmp_path / "bof_p2025-01-01_v1.parquet"
+    october = tmp_path / "bof_p2025-10-01_v1.parquet"
+    old = tmp_path / "bof_p2025-12-01_v1.parquet"
+    new = tmp_path / "bof_p2025-12-01_v2.parquet"
+    for path in [first, october, old, new]:
         path.touch()
 
-    fake_settings = SimpleNamespace(
-        paths=SimpleNamespace(
-            daplalab_mounted={"shared_root_external": str(shared_root)}
-        ),
-        datasets=SimpleNamespace(
-            bof_situttak=SimpleNamespace(
-                team="bof-team",
-                bucket="bof-bucket",
-                path_glob="*.parquet",
-            )
-        ),
+    columns = Mock(
+        side_effect=lambda path: ["org_nr"] if path == new else ["org_nr", "orgnrbed"]
     )
-    columns_by_path = {
-        first: {"org_nr", "orgnrbed"},
-        october: {"org_nr", "orgnrbed"},
-        last_without_cols: {"org_nr"},
-    }
-    dates_by_path = {
-        first: pd.Timestamp("2025-01-01").date(),
-        october: pd.Timestamp("2025-10-01").date(),
-        last_without_cols: pd.Timestamp("2025-12-01").date(),
-    }
+    monkeypatch.setattr(bof_module, "pyarrow_columns_from_metadata", columns)
+    assert _get_all_bof_situttak_october_paths() == [first, october]
+    assert columns.call_count == 3
 
-    monkeypatch.setattr(bof_module, "settings", fake_settings)
+    # Only the creation cutoff can make v1 eligible again.
     monkeypatch.setattr(
-        bof_module,
-        "pyarrow_columns_from_metadata",
-        lambda path: columns_by_path[path],
+        "nudb_use.paths.path_date._local_creation_date",
+        lambda path: datetime(2026 if path == new else 2025, 1, 1, tzinfo=UTC),
     )
     monkeypatch.setattr(
-        bof_module,
-        "_first_date_from_path_period",
-        lambda path: dates_by_path[path],
+        settings.options, "paths_max_creation_date", datetime(2025, 12, 31)
     )
-    monkeypatch.setattr(bof_module, "get_latest_fileversions", lambda paths: paths)
-
-    try:
-        assert _get_all_bof_situttak_october_paths() == [first, october]
-        _get_all_bof_situttak_october_paths.cache_clear()
-        monkeypatch.setattr(
-            settings.options, "paths_max_period_date", datetime(2025, 1, 1)
-        )
-        assert _get_all_bof_situttak_october_paths() == [first]
-    finally:
-        _get_all_bof_situttak_october_paths.cache_clear()
-        shutil.rmtree(workdir)
+    assert _get_all_bof_situttak_october_paths() == [first, october, old]
+    monkeypatch.setattr(settings.options, "paths_max_period_date", datetime(2025, 1, 1))
+    assert _get_all_bof_situttak_october_paths() == [first]
+    assert columns.call_count == 4
+    monkeypatch.setattr(
+        settings.options, "paths_max_period_date", datetime(2024, 12, 31)
+    )
+    with pytest.raises(FileNotFoundError, match="path date limits"):
+        _get_all_bof_situttak_october_paths()

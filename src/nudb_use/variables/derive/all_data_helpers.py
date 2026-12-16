@@ -9,6 +9,14 @@ from nudb_use.nudb_logger import function_logger_context
 from nudb_use.nudb_logger import logger
 
 
+def _warn_if_empty_left(variable_name: str, df_left: pd.DataFrame) -> None:
+    if len(df_left) == 0:
+        logger.warning(
+            f"Cannot calculate join coverage for {variable_name} because the left "
+            "dataset in the derive is empty (0 rows)."
+        )
+
+
 @function_logger_context(level="debug")
 def _get_baselevel_derived_from_variables_single(
     variable: str, visited: set[str] | None = None
@@ -255,6 +263,7 @@ def join_variable_data(
 
         df_right = df_right[~dupes]
 
+    _warn_if_empty_left(variable_name, df_left)
     original_index = df_left.index
     merged = df_left.merge(
         df_right,

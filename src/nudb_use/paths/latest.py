@@ -105,6 +105,18 @@ def _glob_configured_files(globs: list[tuple[Path, str]]) -> list[Path]:
     ]
 
 
+def _required_dataset_files(name: str, globs: list[tuple[Path, str]]) -> list[Path]:
+    files = _glob_configured_files(globs)
+    if not files:
+        searched = ", ".join(str(root / pattern) for root, pattern in globs)
+        raise FileNotFoundError(
+            f"No files found for {name}. Searched {searched or '(no configured path glob)'}. "
+            "Check the dataset configuration and make sure you have access to "
+            "the shared bucket and have mounted it locally."
+        )
+    return files
+
+
 def _get_available_files(filename: str = "", filetype: str = "parquet") -> list[Path]:
     global POSSIBLE_PATHS
     datameta = settings.datasets.get(filename)
@@ -150,12 +162,7 @@ def _get_available_files(filename: str = "", filetype: str = "parquet") -> list[
         and datameta.team != settings.dapla_team
     ):
         # Fall back to the configured glob for external datasets.
-        files = _glob_configured_files(_configured_dataset_globs(datameta))
-        if not files:
-            msg = f"Either you need to get access to and mount locally the bucket {datameta.bucket} from the team {datameta.team}.\n"
-            msg += f"Or the config is missing an important value for the dataset `{filename}`, the team name: `{datameta.team}`,"
-            msg += f"the bucket name: `{datameta.bucket}` or full path glob: `/buckets/shared/{datameta.team}/{datameta.bucket}/{datameta.path_glob}`"
-            raise FileNotFoundError(msg)
+        files = _required_dataset_files(filename, _configured_dataset_globs(datameta))
 
     return _filter_paths_by_date(files)
 
