@@ -51,6 +51,9 @@ from nudb_use.datasets.utd_foreldres_utdnivaa import (
 from nudb_use.datasets.utd_forloep import _generate_utd_forloep_view
 from nudb_use.datasets.utd_hoeyeste import _generate_utd_hoeyeste_last_view
 from nudb_use.datasets.utd_hoeyeste import _generate_utd_hoeyeste_view
+
+from nudb_use.datasets.gr_nasjprov import _generate_gr_nasjprov_view
+
 from nudb_use.metadata.nudb_config.map_get_dtypes import DTYPE_MAPPINGS
 from nudb_use.metadata.nudb_config.map_get_dtypes import STRING_DTYPE_NAME
 from nudb_use.nudb_logger import logger
@@ -94,6 +97,7 @@ class _NudbDatabase:
             "bokommune_16aar_snr": _generate_bokommune_16aar_snr,
             "bu_igang": _generate_bu_igang_table,
             "utd_forloep": _generate_utd_forloep_view,
+            "gr_nasjprov": _generate_gr_nasjprov_view,
             # Old NUDB
             "f_utd_kurs": _generate_f_utd_kurs_view,
             "f_utd_person": _generate_f_utd_person_view,
