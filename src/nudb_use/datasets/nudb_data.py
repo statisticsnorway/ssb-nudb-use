@@ -53,8 +53,9 @@ def _indent(
 class NudbData:
     """Lazy representation of a NUDB dataset.
 
-    When baked data is enabled, initialization propagates a `FileNotFoundError`
-    if a dataset configured as baked has no eligible file.
+    Initialization propagates `FileNotFoundError` if required source files
+    are missing or an enabled baked dataset has no eligible file.
+    Check bucket mounts and configured date limits if this occurs.
     Set `paths_max_period_date` and `paths_max_creation_date` before creating
     the first `NudbData` instance.
 
@@ -65,8 +66,6 @@ class NudbData:
         **kwargs: Named arguments passed on to the dataset generator.
 
     Raises:
-        FileNotFoundError: If required source files are missing. Check bucket mounts
-            and configured path date limits.
         ValueError: If the dataset name isn't recognized.
     """
 

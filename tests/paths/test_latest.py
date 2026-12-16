@@ -4,6 +4,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from nudb_config import settings
 
 from nudb_use.nudb_logger import logger
 from nudb_use.paths import latest
@@ -132,7 +133,7 @@ def test_missing_external_dataset_reports_configured_mount(
 ) -> None:
     monkeypatch.setattr(latest, "POSSIBLE_PATHS", [])
     monkeypatch.setattr(latest, "SHARED_ROOT_EXTERNAL", str(tmp_path))
-    dataset = latest.settings.datasets.bof_situttak
+    dataset = settings.datasets.bof_situttak
     with pytest.raises(FileNotFoundError, match=r"bof_situttak.*mount") as exc:
         latest.latest_shared_path("bof_situttak")
     assert str(tmp_path / dataset.team / dataset.bucket / dataset.path_glob) in str(
