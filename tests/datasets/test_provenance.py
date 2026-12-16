@@ -1,4 +1,3 @@
-from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -518,9 +517,19 @@ def test_microdata_source_priority(
         assert name not in available
         with pytest.raises(ValueError, match="Unrecognized"):
             MicroData(name)
-    assert "nudb_dataset_id" not in MicroData("utd_record_type").df().columns
+    records = MicroData("utd_record_type").df()
+    assert "nudb_dataset_id" not in records.columns
+    assert records["utd_hendelse_dato_start"].tolist() == [""] * 3
+    assert records["utd_hendelse_dato_slutt"].tolist() == [""] * 3
     # This column also exists on BU. Event data must take precedence.
-    assert sorted(MicroData("utd_studieland").df()["utd_hendelse_id"]) == [1, 2, 3]
+    events = MicroData("utd_studieland").df().sort_values("utd_hendelse_id")
+    assert events["utd_hendelse_id"].tolist() == [1, 2, 3]
+    assert events["utd_hendelse_dato_start"].tolist() == [
+        "2010-08-01",
+        "2010-06-01",
+        "2010-06-01",
+    ]
+    assert events["utd_hendelse_dato_slutt"].tolist() == [""] * 3
 
 
 def test_microdata_missing_measures(
@@ -565,16 +574,70 @@ def test_microdata_missing_measures(
     )
     monkeypatch.setattr(derive, "vg_ervgo_registrering", downstream)
     assert MicroData("utd_erutland").sql().order("utd_hendelse_id").fetchall() == [
-        (3, False, None, None),
-        (4, True, None, None),
+        (3, False, "", ""),
+        (4, True, "", ""),
     ]
     assert MicroData("vg_ervgo_registrering").sql().order(
         "utd_hendelse_id"
     ).fetchall() == [
-        (1, True, None, None),
-        (2, True, None, None),
-        (3, False, None, None),
-        (4, False, None, None),
+        (1, True, "", ""),
+        (2, True, "", ""),
+        (3, False, "", ""),
+        (4, False, "", ""),
+    ]
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_microdata_fixed_person_derive(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch, conflict: bool
+) -> None:
+    monkeypatch.setattr(
+        "nudb_use.variables.derive.all_data_helpers.nudb_database", database
+    )
+    _input(
+        database,
+        "snrkat",
+        pd.DataFrame(
+            {
+                "snr": ["a", "a", "b", "c"],
+                "fnr_naa": ["001", "001", "001" if conflict else "002", "003"],
+            }
+        ),
+    )
+    for index, source in enumerate(("igang", "avslutta", "eksamen")):
+        _input(
+            database,
+            source,
+            pd.DataFrame(
+                {
+                    "utd_hendelse_id": [index * 4 + i for i in range(4)],
+                    "snr": ["a", "b", "c", "unmapped"],
+                    "nus2000": ["300000", "300000", "100000", "300000"],
+                    "utd_skoleaar_start": ["2020"] * 4,
+                    "utd_aktivitet_start": pd.to_datetime(
+                        ["2020-01-01", "2021-01-01", "2022-01-01", "2023-01-01"]
+                    ),
+                    "utd_aktivitet_slutt": pd.to_datetime(["2024-01-01"] * 4),
+                    "uh_eksamen_dato": pd.to_datetime(["2024-01-01"] * 4),
+                }
+            ),
+        )
+    name = "vg_foerste_registrert_dato"
+    if conflict:
+        with pytest.raises(ValueError, match="Conflicting values"):
+            MicroData(name)
+        return
+
+    result = MicroData(name).sql().order("fnr")
+    assert result.columns == [
+        "fnr",
+        name,
+        "utd_hendelse_dato_start",
+        "utd_hendelse_dato_slutt",
+    ]
+    assert result.fetchall() == [
+        ("001", pd.Timestamp("2020-01-01"), "", ""),
+        ("002", pd.Timestamp("2021-01-01"), "", ""),
     ]
 
 
@@ -605,17 +668,17 @@ def test_microdata_education_periods(database: _NudbDatabase) -> None:
             }
         ),
     )
-    start, stop, ref = date(2018, 10, 1), date(2021, 9, 30), date(2021, 10, 1)
+    start, stop, ref = "2018-10-01", "2021-09-30", "2021-10-01"
     assert MicroData("utd_hendelse_id_utd_hoeyeste").sql().order(
         "utd_hendelse_id_utd_hoeyeste"
     ).fetchall() == [
         ("111", 1, start, stop),
-        ("111", 2, ref, None),
-        ("222", 3, date(2019, 10, 1), None),
+        ("111", 2, ref, ""),
+        ("222", 3, "2019-10-01", ""),
     ]
     assert MicroData("utd_hoeyeste_nus2000").sql().order("fnr").fetchall() == [
         ("111", "A", start, stop),
-        ("222", "B", date(2019, 10, 1), None),
+        ("222", "B", "2019-10-01", ""),
     ]
     assert MicroData("mor_fnr").sql().fetchall() == [("111", "222", ref, ref)]
     assert MicroData("utd_hoeyeste_mor_nus2000").sql().fetchall() == [

@@ -28,8 +28,11 @@ class MicroData(NudbData):
     Highest education uses FNR and periods starting on 1 October. The
     measure utd_hendelse_id_utd_hoeyeste links each period to its event.
     Parental education uses the child's FNR and a common snapshot date.
+    FIXED person derivations have one value per current FNR. Conflicting
+    values raise ValueError. START and STOP use YYYY-MM-DD strings.
+    Missing dates, including both dates for FIXED measures, are empty strings.
     Rows with a null or floating-point NaN measure are omitted. Zero,
-    False and empty strings are retained. Missing dates are allowed.
+    False and empty strings are retained.
 
     Args:
         name: Name of the microdata variable.

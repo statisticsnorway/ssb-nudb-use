@@ -15,6 +15,13 @@ BU_COLUMNS = (set(settings.datasets.utd_hoeyeste.variables or []) - EVENT_COLUMN
 }
 
 
+def _microdata_dates(start: str = "NULL", stop: str = "NULL") -> str:
+    return f"""
+        COALESCE(strftime(CAST({start} AS DATE), '%Y-%m-%d'), '') AS utd_hendelse_dato_start,
+        COALESCE(strftime(CAST({stop} AS DATE), '%Y-%m-%d'), '') AS utd_hendelse_dato_slutt
+    """
+
+
 def _nonmissing_measure(column: str) -> str:
     # DuckDB keeps floating-point NaN distinct from NULL. Text "NaN" is a value.
     return f"""{column} IS NOT NULL AND CASE
@@ -42,6 +49,16 @@ EDUCATION_COLUMNS = {
 }
 
 
+def _is_person_derive(name: str) -> bool:
+    metadata = settings.variables[name]
+    return (
+        name not in EDUCATION_COLUMNS
+        and _deliverable(name)
+        and metadata.derived_join_keys == ["snr"]
+        and "utd_person" in (metadata.derived_relevant_datasets or [])
+    )
+
+
 def _event_variable_name(name: str) -> str:
     # Recursive derivations still need event-level inputs, even when the
     # public measure is person-level or the input is excluded from delivery.
@@ -53,7 +70,7 @@ def _event_variable_name(name: str) -> str:
         and (
             name in EVENT_COLUMNS
             or set(_EVENT_DATASETS).intersection(relevant)
-            or ("utd_person" in relevant and metadata.derived_join_keys == ["snr"])
+            or _is_person_derive(name)
         )
     ):
         return MICRODATA_PREFIX + name

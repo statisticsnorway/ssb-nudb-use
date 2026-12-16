@@ -3,6 +3,7 @@ from collections.abc import Callable
 import duckdb as db
 from nudb_config import settings
 
+from nudb_use.datasets.microdata_variables.selection import _microdata_dates
 from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
 from nudb_use.nudb_logger import logger
 
@@ -73,8 +74,7 @@ def _get_generator_first_class_variable(
             SELECT
                 utd_hendelse_id,
                 {variable},
-                make_date(CAST(utd_skoleaar_start AS INTEGER), 8, 1) AS utd_hendelse_dato_start, /* The best we've got for IGANG */
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates("make_date(CAST(utd_skoleaar_start AS INTEGER), 8, 1)")} /* The best we've got for IGANG */
             FROM
                 {igang.alias}
             WHERE
@@ -85,8 +85,7 @@ def _get_generator_first_class_variable(
             SELECT
                 utd_hendelse_id,
                 {variable},
-                utd_aktivitet_slutt AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates("utd_aktivitet_slutt")}
             FROM
                 {avslutta.alias}
             WHERE
@@ -97,8 +96,7 @@ def _get_generator_first_class_variable(
             SELECT
                 utd_hendelse_id,
                 {variable},
-                uh_eksamen_dato AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates("uh_eksamen_dato")}
             FROM
                 {eksamen.alias}
             WHERE
@@ -143,24 +141,21 @@ def _generate_microdata_variable_rectype_view(
                 {alias} AS
             SELECT
                 utd_hendelse_id, 'igang' AS utd_record_type,
-                NULL AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates()}
             FROM {igang.alias}
 
             UNION ALL BY NAME
 
             SELECT
                 utd_hendelse_id, 'avslutta' AS utd_record_type,
-                NULL AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates()}
             FROM {avslutta.alias}
 
             UNION ALL BY NAME
 
             SELECT
                 utd_hendelse_id, 'eksamen' AS utd_record_type,
-                NULL AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates()}
             FROM {eksamen.alias}
         """
 

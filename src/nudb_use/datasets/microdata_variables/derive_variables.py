@@ -7,6 +7,8 @@ from nudb_use.datasets.microdata_variables.first_class_variables import (
     _get_available_variables,
 )
 from nudb_use.datasets.microdata_variables.selection import _event_variable_name
+from nudb_use.datasets.microdata_variables.selection import _is_person_derive
+from nudb_use.datasets.microdata_variables.selection import _microdata_dates
 from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
 from nudb_use.nudb_logger import logger
 
@@ -103,7 +105,9 @@ def _get_generator_derive_variable(
                 "Found missing values in `utd_hendelse_id` column. This should not be possible, and is likely a bug!"
             )
 
-        query = f"""
+        # Keep event rows for recursive derivations. Only the public output
+        # collapses FIXED person measures to one value per current FNR.
+        connection.execute(f"""
             CREATE OR REPLACE TABLE
                 {alias}_unfiltered AS
             SELECT
@@ -112,13 +116,36 @@ def _get_generator_derive_variable(
                 utd_hendelse_dato_start,
                 utd_hendelse_dato_slutt
             FROM
-                tmp_df_basequery;
+                tmp_df_basequery
+        """)
+        if _is_person_derive(variable):
+            snrkat = NudbData("snrkat")
+            connection.execute(f"""
+                CREATE OR REPLACE TABLE {alias} AS
+                SELECT DISTINCT person.fnr_naa AS fnr, obs.{variable},
+                    {_microdata_dates()}
+                FROM (
+                    SELECT DISTINCT snr, {variable}
+                    FROM tmp_df_basequery
+                    WHERE {_nonmissing_measure(variable)}
+                ) AS obs
+                JOIN {snrkat.alias} AS person USING (snr)
+                WHERE person.fnr_naa IS NOT NULL
+            """)
+            if connection.execute(
+                f"SELECT 1 FROM {alias} GROUP BY fnr HAVING count(*) > 1 LIMIT 1"
+            ).fetchall():
+                connection.execute(f"DROP TABLE {alias}")
+                raise ValueError(f"Conflicting values for '{variable}' per FNR.")
+            return
 
+        connection.execute(f"""
             CREATE OR REPLACE VIEW {alias} AS
-            SELECT * FROM {alias}_unfiltered
+            SELECT utd_hendelse_id, {variable},
+                COALESCE(utd_hendelse_dato_start::VARCHAR, '') AS utd_hendelse_dato_start,
+                COALESCE(utd_hendelse_dato_slutt::VARCHAR, '') AS utd_hendelse_dato_slutt
+            FROM {alias}_unfiltered
             WHERE {_nonmissing_measure(variable)}
-        """
-
-        connection.execute(query)
+        """)
 
     return _generate_variable_view

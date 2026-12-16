@@ -4,6 +4,7 @@ import duckdb as db
 
 from nudb_use.datasets.microdata_variables.selection import BU_COLUMNS
 from nudb_use.datasets.microdata_variables.selection import BU_EVENT_ID
+from nudb_use.datasets.microdata_variables.selection import _microdata_dates
 from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
 
 
@@ -42,8 +43,7 @@ def _get_generator_education_variable(
 
         connection.execute(f"""
             CREATE OR REPLACE VIEW {alias} AS
-            SELECT person.fnr, obs.{variable}, start_date AS utd_hendelse_dato_start,
-                stop_date AS utd_hendelse_dato_slutt
+            SELECT person.fnr, obs.{variable}, {_microdata_dates("start_date", "stop_date")}
             FROM ({observations}) AS obs JOIN {mapping} AS person USING (snr)
             WHERE {_nonmissing_measure(f"obs.{variable}")}
         """)
