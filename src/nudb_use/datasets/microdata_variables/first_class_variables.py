@@ -3,6 +3,7 @@ from collections.abc import Callable
 import duckdb as db
 from nudb_config import settings
 
+from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
 from nudb_use.nudb_logger import logger
 
 EXCLUDE_VARS = ["utd_hendelse_id"]
@@ -77,7 +78,7 @@ def _get_generator_first_class_variable(
             FROM
                 {igang.alias}
             WHERE
-                {variable} IS NOT NULL
+                {_nonmissing_measure(variable)}
         """
 
         avslutta_query = f"""
@@ -89,7 +90,7 @@ def _get_generator_first_class_variable(
             FROM
                 {avslutta.alias}
             WHERE
-                {variable} IS NOT NULL
+                {_nonmissing_measure(variable)}
         """
 
         eksamen_query = f"""
@@ -101,7 +102,7 @@ def _get_generator_first_class_variable(
             FROM
                 {eksamen.alias}
             WHERE
-                {variable} IS NOT NULL
+                {_nonmissing_measure(variable)}
         """
 
         query_list = []

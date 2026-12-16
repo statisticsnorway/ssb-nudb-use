@@ -15,6 +15,14 @@ BU_COLUMNS = (set(settings.datasets.utd_hoeyeste.variables or []) - EVENT_COLUMN
 }
 
 
+def _nonmissing_measure(column: str) -> str:
+    # DuckDB keeps floating-point NaN distinct from NULL. Text "NaN" is a value.
+    return f"""{column} IS NOT NULL AND CASE
+        WHEN typeof({column}) IN ('FLOAT', 'DOUBLE')
+        THEN NOT isnan(TRY_CAST({column} AS DOUBLE))
+        ELSE TRUE END"""
+
+
 def _deliverable(name: str) -> bool:
     # NUDB does not own pers_ variables. Keep SNR and provenance internal.
     return not (

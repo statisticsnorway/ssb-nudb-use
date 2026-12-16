@@ -4,6 +4,7 @@ import duckdb as db
 
 from nudb_use.datasets.microdata_variables.selection import BU_COLUMNS
 from nudb_use.datasets.microdata_variables.selection import BU_EVENT_ID
+from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
 
 
 def _get_generator_education_variable(
@@ -44,7 +45,7 @@ def _get_generator_education_variable(
             SELECT person.fnr, obs.{variable}, start_date AS utd_hendelse_dato_start,
                 stop_date AS utd_hendelse_dato_slutt
             FROM ({observations}) AS obs JOIN {mapping} AS person USING (snr)
-            WHERE obs.{variable} IS NOT NULL
+            WHERE {_nonmissing_measure(f"obs.{variable}")}
         """)
 
     return generate

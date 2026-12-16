@@ -7,6 +7,7 @@ from nudb_use.datasets.microdata_variables.first_class_variables import (
     _get_available_variables,
 )
 from nudb_use.datasets.microdata_variables.selection import _event_variable_name
+from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
 from nudb_use.nudb_logger import logger
 
 EXCLUDE_VARS = ["utd_hendelse_id"]
@@ -59,7 +60,14 @@ def _get_generator_derive_variable(
         # Also, I (Kjell) suspect the derive.<variable>() call is going to be more
         # expensive anyways...
 
-        aliases = [NudbData(_event_variable_name(dvar)).alias for dvar in need]
+        # A downstream derive can turn a missing input into a valid measure.
+        # Read the original derived rows before the delivery filter.
+        aliases = []
+        for dvar in need:
+            source = NudbData(_event_variable_name(dvar)).alias
+            aliases.append(
+                f"{source}_unfiltered" if dvar in DERIVE_VARIABLES else source
+            )
 
         # we should have no missing values in the keys, and all keys should be present in all microdata variable datasets.
         # so INNER, LEFT, RIGHT and FULL JOIN should all yield the same results. Here we use a FULL JOIN just in case...
@@ -97,14 +105,18 @@ def _get_generator_derive_variable(
 
         query = f"""
             CREATE OR REPLACE TABLE
-                {alias} AS
+                {alias}_unfiltered AS
             SELECT
                 utd_hendelse_id,
                 {variable},
                 utd_hendelse_dato_start,
                 utd_hendelse_dato_slutt
             FROM
-                tmp_df_basequery
+                tmp_df_basequery;
+
+            CREATE OR REPLACE VIEW {alias} AS
+            SELECT * FROM {alias}_unfiltered
+            WHERE {_nonmissing_measure(variable)}
         """
 
         connection.execute(query)

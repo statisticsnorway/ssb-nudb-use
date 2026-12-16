@@ -523,6 +523,61 @@ def test_microdata_source_priority(
     assert sorted(MicroData("utd_studieland").df()["utd_hendelse_id"]) == [1, 2, 3]
 
 
+def test_microdata_missing_measures(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("igang", "avslutta"):
+        _input(database, name, pd.DataFrame({"utd_hendelse_id": [99]}))
+
+    def exams(alias: str, connection: db.DuckDBPyConnection) -> None:
+        # Physical NaN would be converted to NULL by a pandas scan.
+        connection.execute(f"""
+            CREATE VIEW {alias} AS
+            SELECT *, NULL::DATE AS uh_eksamen_dato FROM (VALUES
+                (1, '', 'NaN'::DOUBLE), (2, 'NaN', NULL),
+                (3, '0301', 0.0), (4, '0025', 0.0)
+            ) t(utd_hendelse_id, utd_skolekom, uh_eksamen_studpoeng)
+        """)
+
+    database._dataset_generators["eksamen"] = exams
+    assert MicroData("uh_eksamen_studpoeng").df()["uh_eksamen_studpoeng"].tolist() == [
+        0,
+        0,
+    ]
+    assert sorted(MicroData("utd_skolekom").df()["utd_skolekom"]) == [
+        "",
+        "0025",
+        "0301",
+        "NaN",
+    ]
+
+    def intermediate(df: pd.DataFrame) -> pd.DataFrame:
+        return df.assign(
+            utd_erutland=df.utd_hendelse_id.map({3: False, 4: True}).astype("boolean")
+        )
+
+    def downstream(df: pd.DataFrame) -> pd.DataFrame:
+        return df.assign(vg_ervgo_registrering=df.utd_erutland.isna())
+
+    monkeypatch.setattr(derive, "utd_erutland", intermediate)
+    monkeypatch.setattr(
+        settings.variables.vg_ervgo_registrering, "derived_from", ["utd_erutland"]
+    )
+    monkeypatch.setattr(derive, "vg_ervgo_registrering", downstream)
+    assert MicroData("utd_erutland").sql().order("utd_hendelse_id").fetchall() == [
+        (3, False, None, None),
+        (4, True, None, None),
+    ]
+    assert MicroData("vg_ervgo_registrering").sql().order(
+        "utd_hendelse_id"
+    ).fetchall() == [
+        (1, True, None, None),
+        (2, True, None, None),
+        (3, False, None, None),
+        (4, False, None, None),
+    ]
+
+
 def test_microdata_education_periods(database: _NudbDatabase) -> None:
     _input(
         database, "snrkat", pd.DataFrame({"snr": ["a", "b"], "fnr_naa": ["111", "222"]})
@@ -544,9 +599,9 @@ def test_microdata_education_periods(database: _NudbDatabase) -> None:
         "utd_foreldres_utdnivaa",
         pd.DataFrame(
             {
-                "snr": ["a"],
-                "mor_snr": ["b"],
-                "utd_hoeyeste_mor_nus2000": ["B"],
+                "snr": ["a", "b"],
+                "mor_snr": ["b", None],
+                "utd_hoeyeste_mor_nus2000": ["B", None],
             }
         ),
     )
