@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -126,6 +127,27 @@ def test_hide_reveal_produkt_path(monkeypatch: Any) -> None:
     latest._reveal_produkt_paths()  # run twice to check both branches
     latest._reveal_produkt_paths()
     assert produkt in latest.POSSIBLE_PATHS
+
+
+def test_missing_internal_dataset_raises_only_for_required_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(latest, "POSSIBLE_PATHS", [])
+    assert latest.latest_shared_paths("igang") == {}
+    with pytest.raises(FileNotFoundError, match=r"igang.*mount"):
+        latest.latest_shared_path("igang")
+
+
+def test_external_dataset_excluded_by_date_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(latest, "POSSIBLE_PATHS", [])
+    path = tmp_path / "bof_p2025-10_v1.parquet"
+    path.touch()
+    monkeypatch.setattr(latest, "_glob_configured_files", lambda globs: [path])
+    monkeypatch.setattr(settings.options, "paths_max_period_date", datetime(2024, 1, 1))
+    with pytest.raises(FileNotFoundError, match=r"bof_situttak.*date limits"):
+        latest.latest_shared_path("bof_situttak")
 
 
 def test_missing_external_dataset_reports_configured_mount(

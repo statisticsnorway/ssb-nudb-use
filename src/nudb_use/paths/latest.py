@@ -232,7 +232,7 @@ def latest_shared_path(dataset_name: str = "") -> tuple[str, Path]:
         tuple[str, Path]: The dataset key and its latest path.
 
     Raises:
-        KeyError: If we cant find any files, we cant pick the latest one...
+        FileNotFoundError: If no shared file is available within the configured date limits.
     """
     paths = latest_shared_paths(dataset_name)
     if isinstance(paths, Path):
@@ -240,8 +240,8 @@ def latest_shared_path(dataset_name: str = "") -> tuple[str, Path]:
 
     paths_dict: dict[str, Path] = paths
     if not paths_dict:
-        raise KeyError(
-            f"Can't pick the latest shared path for {dataset_name}. "
+        raise FileNotFoundError(
+            f"No eligible shared file found for {dataset_name or 'any dataset'}. "
             "Check file access, bucket mounts, and any configured path date limits."
         )
     last_key = max(paths_dict.keys())
