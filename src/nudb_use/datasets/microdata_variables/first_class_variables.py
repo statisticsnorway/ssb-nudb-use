@@ -3,6 +3,8 @@ from collections.abc import Callable
 import duckdb as db
 from nudb_config import settings
 
+from nudb_use.datasets.microdata_variables.selection import _current_fnr_mapping
+from nudb_use.datasets.microdata_variables.selection import _event_variable_name
 from nudb_use.datasets.microdata_variables.selection import _microdata_dates
 from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
 from nudb_use.nudb_logger import logger
@@ -60,6 +62,19 @@ def _get_generator_first_class_variable(
         from nudb_use.datasets import NudbData  # avoid cirular import
 
         logger.info(f"Creating MicroData dataset for {variable}...")
+
+        if variable == "fnr":
+            # Event FNRs can be historical. Use the same FNR as person measures.
+            events = NudbData(_event_variable_name("snr"))
+            snrkat = NudbData("snrkat")
+            connection.execute(f"""
+                CREATE OR REPLACE VIEW {alias} AS
+                SELECT utd_hendelse_id, person.fnr,
+                    utd_hendelse_dato_start, utd_hendelse_dato_slutt
+                FROM {events.alias}
+                JOIN {_current_fnr_mapping(snrkat.alias)} AS person USING (snr)
+            """)
+            return
 
         if variable not in _get_available_variables():
             msg = f"{variable} is not available in either IGANG, AVSLUTTA or EKSAMEN!"

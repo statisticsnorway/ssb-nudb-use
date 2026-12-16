@@ -25,6 +25,7 @@ def show_available_microdata_variables() -> list[str]:
 class MicroData(NudbData):
     """Lazy representation of a Microdata variable as an NUDB dataset.
 
+    The fnr measure and person identifiers use the current FNR from snrkat.
     Highest education uses FNR and periods starting on 1 October. The
     measure utd_hendelse_id_utd_hoeyeste links each period to its event.
     Parental education uses the child's FNR and a common snapshot date.

@@ -532,6 +532,34 @@ def test_microdata_source_priority(
     assert events["utd_hendelse_dato_slutt"].tolist() == [""] * 3
 
 
+def test_microdata_fnr_matches_person_identifiers(database: _NudbDatabase) -> None:
+    _input(
+        database,
+        "snrkat",
+        pd.DataFrame({"snr": ["a", "a", "b"], "fnr_naa": ["001", "001", None]}),
+    )
+    for i, source in enumerate(("igang", "avslutta", "eksamen")):
+        _input(
+            database,
+            source,
+            pd.DataFrame(
+                {
+                    "utd_hendelse_id": [i, i + 3, i + 6],
+                    "snr": ["a", "b", "unmapped"],
+                    "fnr": ["old" if i == 0 else None, "002", "003"],
+                    "utd_skoleaar_start": ["2020"] * 3,
+                    "utd_aktivitet_slutt": pd.to_datetime(["2021-06-01"] * 3),
+                    "uh_eksamen_dato": pd.NaT,
+                }
+            ),
+        )
+    assert MicroData("fnr").sql().order("utd_hendelse_id").fetchall() == [
+        (0, "001", "2020-08-01", ""),
+        (1, "001", "2021-06-01", ""),
+        (2, "001", "", ""),
+    ]
+
+
 def test_microdata_missing_measures(
     database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:

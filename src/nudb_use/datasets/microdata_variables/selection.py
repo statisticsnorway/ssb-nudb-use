@@ -15,6 +15,12 @@ BU_COLUMNS = (set(settings.datasets.utd_hoeyeste.variables or []) - EVENT_COLUMN
 }
 
 
+def _current_fnr_mapping(snrkat: str) -> str:
+    return (
+        f"(SELECT DISTINCT snr, fnr_naa AS fnr FROM {snrkat} WHERE fnr_naa IS NOT NULL)"
+    )
+
+
 def _microdata_dates(start: str = "NULL", stop: str = "NULL") -> str:
     return f"""
         COALESCE(strftime(CAST({start} AS DATE), '%Y-%m-%d'), '') AS utd_hendelse_dato_start,

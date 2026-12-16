@@ -4,6 +4,7 @@ import duckdb as db
 
 from nudb_use.datasets.microdata_variables.selection import BU_COLUMNS
 from nudb_use.datasets.microdata_variables.selection import BU_EVENT_ID
+from nudb_use.datasets.microdata_variables.selection import _current_fnr_mapping
 from nudb_use.datasets.microdata_variables.selection import _microdata_dates
 from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
 
@@ -16,7 +17,7 @@ def _get_generator_education_variable(
 
         bu = NudbData("utd_hoeyeste")
         snrkat = NudbData("snrkat")
-        mapping = f"(SELECT DISTINCT snr, fnr_naa AS fnr FROM {snrkat.alias} WHERE fnr_naa IS NOT NULL)"
+        mapping = _current_fnr_mapping(snrkat.alias)
         if variable in BU_COLUMNS:
             measure = "utd_hendelse_id" if variable == BU_EVENT_ID else variable
             # Calculate periods before dropping missing values so gaps remain gaps.
