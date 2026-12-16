@@ -1,3 +1,4 @@
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -558,6 +559,50 @@ def test_microdata_fnr_matches_person_identifiers(database: _NudbDatabase) -> No
         (1, "001", "2021-06-01", ""),
         (2, "001", "", ""),
     ]
+
+
+@pytest.mark.parametrize("with_orgnrbed", [True, False])
+def test_microdata_bof_optional_orgnrbed(
+    database: _NudbDatabase, with_orgnrbed: bool
+) -> None:
+    _input(
+        database,
+        "_bof_eierforhold",
+        pd.DataFrame(
+            {
+                "orgnr_foretak": ["111111111", "222222222"],
+                "orgnrbed": ["333333333", "444444444"],
+                "bof_eierforhold": ["1", "4"],
+            }
+        ),
+    )
+    for name in ("avslutta", "eksamen"):
+        _input(database, name, pd.DataFrame({"utd_hendelse_id": [99]}))
+    events = pd.DataFrame(
+        {
+            "utd_hendelse_id": [1, 2, 3],
+            "utd_skoleaar_start": ["2020"] * 3,
+            "orgnr_foretak": ["111111111", "999999999", None],
+        }
+    )
+    if with_orgnrbed:
+        events["orgnrbed"] = "444444444"
+    _input(database, "igang", events)
+
+    expected = [(1, "1", "2020-08-01", "")]
+    if with_orgnrbed:
+        expected.extend([(2, "4", "2020-08-01", ""), (3, "4", "2020-08-01", "")])
+    result = MicroData("bof_eierforhold").sql().order("utd_hendelse_id")
+    assert result.fetchall() == expected
+
+    # User files may supply orgnrbed, but only orgnr_foretak is required.
+    columns = ["orgnr_foretak", "orgnrbed"] if with_orgnrbed else ["orgnr_foretak"]
+    supplied = pd.read_parquet(BytesIO(events[columns].to_parquet(index=False)))
+    direct = derive.bof_eierforhold(supplied.copy())
+    batch = derive.derive_variables(supplied.copy(), ["bof_eierforhold"])
+    expected_values = ["1", "4", "4"] if with_orgnrbed else ["1"]
+    assert direct["bof_eierforhold"].dropna().tolist() == expected_values
+    assert batch["bof_eierforhold"].dropna().tolist() == expected_values
 
 
 def test_microdata_missing_measures(

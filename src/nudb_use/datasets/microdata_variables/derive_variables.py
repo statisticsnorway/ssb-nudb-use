@@ -94,6 +94,18 @@ def _get_generator_derive_variable(
             + "\n)"
         )
 
+        # The ordinary derive uses orgnrbed when supplied. Fetch it here for
+        # MicroData without making it a required input in derived_from.
+        if variable == "bof_eierforhold" and "orgnrbed" in _get_available_variables():
+            bed = NudbData(_event_variable_name("orgnrbed"))
+            basequery = f"""
+                SELECT utd_hendelse_id, orgnr_foretak, orgnrbed,
+                    COALESCE(f.utd_hendelse_dato_start, b.utd_hendelse_dato_start) AS utd_hendelse_dato_start,
+                    COALESCE(f.utd_hendelse_dato_slutt, b.utd_hendelse_dato_slutt) AS utd_hendelse_dato_slutt
+                FROM ({basequery}) AS f
+                FULL JOIN {bed.alias} AS b USING (utd_hendelse_id)
+            """
+
         logger.debug(f"Base query:\n{basequery}")
 
         # derive
