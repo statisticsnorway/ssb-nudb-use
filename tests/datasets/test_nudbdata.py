@@ -170,10 +170,14 @@ def test_slekt_snr_from_parquet_without_physical_provenance(
     slekt_path = tmp_path / "slekt.parquet"
     snrkat_path = tmp_path / "snrkat.parquet"
     pd.DataFrame(
-        {"fnr": ["child"], "far_fnr": ["father"], "mor_fnr": ["mother"]}
+        {
+            "fnr": ["child", "child"],
+            "far_fnr": ["other", "father"],
+            "mor_fnr": [None, "mother"],
+        }
     ).to_parquet(slekt_path, index=False)
     pd.DataFrame(
-        {"fnr": ["child", "father", "mother"], "snr": ["1", "2", "3"]}
+        {"fnr": ["child", "father", "mother", "other"], "snr": ["1", "2", "3", "4"]}
     ).to_parquet(snrkat_path, index=False)
 
     NudbData.from_parquet(slekt_path, name="slekt", force=True)

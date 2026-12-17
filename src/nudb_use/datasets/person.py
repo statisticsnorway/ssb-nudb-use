@@ -97,11 +97,11 @@ def _generate_slekt_snr_view(alias: str, connection: db.DuckDBPyConnection) -> N
     query = f"""
         CREATE VIEW
             {alias} AS
-        SELECT DISTINCT
-            T2.snr                                           AS snr,
-            ANY_VALUE(T3.snr)                                AS far_snr,
-            ANY_VALUE(T4.snr)                                AS mor_snr,
-            ANY_VALUE(CONCAT(T1.nudb_dataset_id, '>slekt_snr')) AS nudb_dataset_id
+        SELECT
+            T2.snr AS snr,
+            T3.snr AS far_snr,
+            T4.snr AS mor_snr,
+            CONCAT(T1.nudb_dataset_id, '>slekt_snr') AS nudb_dataset_id
         FROM
             {slekt.alias} AS T1
 
@@ -123,8 +123,14 @@ def _generate_slekt_snr_view(alias: str, connection: db.DuckDBPyConnection) -> N
         ON
             T1.mor_fnr = T4.fnr
 
-        GROUP BY
-            T2.snr
+        -- Keep the parents and provenance together on one relationship record.
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY T2.snr
+            ORDER BY (T3.snr IS NOT NULL)::INT + (T4.snr IS NOT NULL)::INT DESC,
+                     (NULLIF(TRIM(T1.far_fnr), '') IS NOT NULL)::INT +
+                     (NULLIF(TRIM(T1.mor_fnr), '') IS NOT NULL)::INT DESC,
+                     T3.snr, T4.snr, T1.nudb_dataset_id
+        ) = 1
     """
 
     connection.sql(query)
