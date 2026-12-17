@@ -605,6 +605,34 @@ def test_microdata_bof_optional_orgnrbed(
     assert batch["bof_eierforhold"].dropna().tolist() == expected_values
 
 
+def test_microdata_rejects_duplicate_derived_events(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i, name in enumerate(("igang", "avslutta", "eksamen")):
+        _input(
+            database,
+            name,
+            pd.DataFrame(
+                {
+                    "utd_hendelse_id": [i],
+                    "utd_skolekom": ["0301"],
+                    "utd_skoleaar_start": ["2020"],
+                    "utd_aktivitet_slutt": pd.NaT,
+                    "uh_eksamen_dato": pd.NaT,
+                }
+            ),
+        )
+
+    def duplicate(df: pd.DataFrame) -> pd.DataFrame:
+        return pd.concat([df, df]).assign(utd_erutland=False)
+
+    monkeypatch.setattr(derive, "utd_erutland", duplicate)
+    with pytest.raises(
+        ValueError, match=r"utd_hendelse_id is not unique.*utd_erutland"
+    ):
+        MicroData("utd_erutland")
+
+
 def test_microdata_missing_measures(
     database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:

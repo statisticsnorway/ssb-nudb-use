@@ -110,6 +110,11 @@ def _get_generator_derive_variable(
 
         # derive
         df = getattr(derive, variable)(connection.sql(basequery).df())
+        person_level = _is_person_derive(variable)
+        if not person_level and df.utd_hendelse_id.duplicated().any():
+            raise ValueError(
+                f"utd_hendelse_id is not unique after deriving '{variable}' for MicroData."
+            )
         connection.register("tmp_df_basequery", df)
 
         if df.utd_hendelse_id.isna().any():
@@ -130,7 +135,7 @@ def _get_generator_derive_variable(
             FROM
                 tmp_df_basequery
         """)
-        if _is_person_derive(variable):
+        if person_level:
             snrkat = NudbData("snrkat")
             connection.execute(f"""
                 CREATE OR REPLACE TABLE {alias} AS
