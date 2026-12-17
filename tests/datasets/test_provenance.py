@@ -742,6 +742,58 @@ def test_microdata_fixed_person_derive(
     ]
 
 
+def test_microdata_education_warnings(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warnings: list[str] = []
+    infos: list[str] = []
+    monkeypatch.setattr(
+        "nudb_use.datasets.microdata_variables.quality.logger",
+        SimpleNamespace(warning=warnings.append, info=infos.append),
+    )
+    _input(
+        database,
+        "snrkat",
+        pd.DataFrame(
+            {
+                "snr": ["a", "a", "b", "c", "c"],
+                "fnr_naa": ["111", "111", "111", "222", "333"],
+            }
+        ),
+    )
+    database._dataset_paths[NudbData("snrkat").alias] = [Path("snrkat_test.parquet")]
+    _input(
+        database,
+        "utd_hoeyeste",
+        pd.DataFrame(
+            {
+                "snr": ["a", "a", "a", "a", "b", "c", "d", "d"],
+                "utd_hoeyeste_aar": [
+                    "2018",
+                    "2018",
+                    "2019",
+                    "2019",
+                    None,
+                    "bad",
+                    "2020",
+                    "2021",
+                ],
+                "utd_datakilde": ["01"] * 4 + ["03", "02", "01", "01"],
+                "utd_hendelse_id": range(8),
+            }
+        ),
+    )
+    result = MicroData("utd_hendelse_id_utd_hoeyeste").df()
+    assert len(result) == 7
+    assert any("duplicate years for 1 distinct SNR" in msg for msg in warnings)
+    assert any("2 rows" in msg and "02, 03" in msg for msg in warnings)
+    assert any("1 current FNR" in msg and "duplicates" in msg for msg in warnings)
+    assert any(
+        "snrkat_test.parquet" in msg and "reported to FREG" in msg for msg in warnings
+    )
+    assert any("excluded 1 distinct SNR" in msg for msg in infos)
+
+
 def test_microdata_education_periods(database: _NudbDatabase) -> None:
     _input(
         database, "snrkat", pd.DataFrame({"snr": ["a", "b"], "fnr_naa": ["111", "222"]})

@@ -6,6 +6,8 @@ from nudb_config import settings
 from nudb_use.datasets.microdata_variables.first_class_variables import (
     _get_available_variables,
 )
+from nudb_use.datasets.microdata_variables.quality import _check_mapping
+from nudb_use.datasets.microdata_variables.quality import _log_unmapped
 from nudb_use.datasets.microdata_variables.selection import _event_variable_name
 from nudb_use.datasets.microdata_variables.selection import _is_person_derive
 from nudb_use.datasets.microdata_variables.selection import _microdata_dates
@@ -136,18 +138,19 @@ def _get_generator_derive_variable(
                 tmp_df_basequery
         """)
         if person_level:
-            snrkat = NudbData("snrkat")
+            mapping = _check_mapping(connection, NudbData("snrkat"))
+            observations = f"""
+                SELECT DISTINCT snr, {variable}
+                FROM tmp_df_basequery
+                WHERE {_nonmissing_measure(variable)}
+            """
+            _log_unmapped(connection, variable, observations, mapping)
             connection.execute(f"""
                 CREATE OR REPLACE TABLE {alias} AS
-                SELECT DISTINCT person.fnr_naa AS fnr, obs.{variable},
+                SELECT DISTINCT person.fnr, obs.{variable},
                     {_microdata_dates()}
-                FROM (
-                    SELECT DISTINCT snr, {variable}
-                    FROM tmp_df_basequery
-                    WHERE {_nonmissing_measure(variable)}
-                ) AS obs
-                JOIN {snrkat.alias} AS person USING (snr)
-                WHERE person.fnr_naa IS NOT NULL
+                FROM ({observations}) AS obs
+                JOIN {mapping} AS person USING (snr)
             """)
             if connection.execute(
                 f"SELECT 1 FROM {alias} GROUP BY fnr HAVING count(*) > 1 LIMIT 1"
