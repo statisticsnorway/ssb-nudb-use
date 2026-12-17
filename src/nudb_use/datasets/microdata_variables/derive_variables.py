@@ -6,8 +6,7 @@ from nudb_config import settings
 from nudb_use.datasets.microdata_variables.first_class_variables import (
     _get_available_variables,
 )
-from nudb_use.datasets.microdata_variables.quality import _check_mapping
-from nudb_use.datasets.microdata_variables.quality import _log_unmapped
+from nudb_use.datasets.microdata_variables.selection import _current_fnr_mapping
 from nudb_use.datasets.microdata_variables.selection import _event_variable_name
 from nudb_use.datasets.microdata_variables.selection import _is_person_derive
 from nudb_use.datasets.microdata_variables.selection import _microdata_dates
@@ -50,10 +49,11 @@ def _derive_query(variable: str, inputs: list[str]) -> str:
 
     sources = []
     for i, name in enumerate(inputs):
+        if name in DERIVE_VARIABLES and _is_person_derive(name):
+            raise ValueError(
+                f"Cannot derive '{variable}' by utd_hendelse_id from person-level '{name}'."
+            )
         source = NudbData(_event_variable_name(name)).alias
-        # A downstream derive can turn a missing input into a valid measure.
-        if name in DERIVE_VARIABLES:
-            source += "_unfiltered"
         columns = f"utd_hendelse_id, {name}"
         if i == 0:
             columns += ", utd_hendelse_dato_start, utd_hendelse_dato_slutt"
@@ -81,13 +81,12 @@ def _create_person_table(
 ) -> None:
     from nudb_use.datasets.nudb_data import NudbData
 
-    mapping = _check_mapping(connection, NudbData("snrkat"))
+    mapping = _current_fnr_mapping(NudbData("snrkat").alias)
     observations = f"""
         SELECT DISTINCT snr, {variable}
         FROM tmp_df_basequery
         WHERE {_nonmissing_measure(variable)}
     """
-    _log_unmapped(connection, variable, observations, mapping)
     connection.execute(f"""
         CREATE OR REPLACE TABLE {alias} AS
         SELECT DISTINCT person.fnr, obs.{variable},
@@ -133,30 +132,17 @@ def _get_generator_derive_variable(
                 "Found missing values in `utd_hendelse_id` column. This should not be possible, and is likely a bug!"
             )
 
-        # Keep event rows for recursive derivations. Only the public output
-        # collapses FIXED person measures to one value per current FNR.
-        connection.execute(f"""
-            CREATE OR REPLACE TABLE
-                {alias}_unfiltered AS
-            SELECT
-                utd_hendelse_id,
-                {variable},
-                utd_hendelse_dato_start,
-                utd_hendelse_dato_slutt
-            FROM
-                tmp_df_basequery
-        """)
         if person_level:
             _create_person_table(variable, alias, connection)
             return
 
+        # Keep missing inputs for downstream derivations. MicroData filters on read.
         connection.execute(f"""
-            CREATE OR REPLACE VIEW {alias} AS
+            CREATE OR REPLACE TABLE {alias} AS
             SELECT utd_hendelse_id, {variable},
                 COALESCE(utd_hendelse_dato_start::VARCHAR, '') AS utd_hendelse_dato_start,
                 COALESCE(utd_hendelse_dato_slutt::VARCHAR, '') AS utd_hendelse_dato_slutt
-            FROM {alias}_unfiltered
-            WHERE {_nonmissing_measure(variable)}
+            FROM tmp_df_basequery
         """)
 
     return _generate_variable_view

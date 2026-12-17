@@ -288,12 +288,15 @@ QUERY:
                 "The USING statement cannot be used at the same time as the ON statement!"
             )
 
+    def _query_source(self) -> str:
+        return self.alias
+
     def _get_query(self, check_validity: bool = False) -> str:
         if check_validity:
             self._check_query_validity()
 
         # SELECT ... FROM ...
-        query = f"SELECT\n    {self._select}\nFROM\n    {self.alias}"
+        query = f"SELECT\n    {self._select}\nFROM\n    {self._query_source()}"
 
         # AS
         if self._as:

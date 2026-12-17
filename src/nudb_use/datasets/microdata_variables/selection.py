@@ -41,18 +41,14 @@ def _deliverable(name: str) -> bool:
     return not (
         name.startswith("pers_")
         or "snr" in name.split("_")
-        or name in {"nudb_dataset_id", "utd_hendelse_id"}
+        or name in {"nudb_dataset_id", "utd_hendelse_id", "mor_fnr", "far_fnr"}
     )
 
 
 PARENT_COLUMNS = (
     set(settings.datasets.utd_foreldres_utdnivaa.variables or []) - EVENT_COLUMNS
 )
-EDUCATION_COLUMNS = {
-    name
-    for name in BU_COLUMNS | PARENT_COLUMNS | {"mor_fnr", "far_fnr"}
-    if _deliverable(name)
-}
+EDUCATION_COLUMNS = {name for name in BU_COLUMNS | PARENT_COLUMNS if _deliverable(name)}
 
 
 def _is_person_derive(name: str) -> bool:

@@ -3,8 +3,7 @@ from collections.abc import Callable
 import duckdb as db
 from nudb_config import settings
 
-from nudb_use.datasets.microdata_variables.quality import _check_mapping
-from nudb_use.datasets.microdata_variables.quality import _log_unmapped
+from nudb_use.datasets.microdata_variables.selection import _current_fnr_mapping
 from nudb_use.datasets.microdata_variables.selection import _event_variable_name
 from nudb_use.datasets.microdata_variables.selection import _microdata_dates
 from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
@@ -67,10 +66,7 @@ def _get_generator_first_class_variable(
         if variable == "fnr":
             # Event FNRs can be historical. Use the same FNR as person measures.
             events = NudbData(_event_variable_name("snr"))
-            mapping = _check_mapping(connection, NudbData("snrkat"))
-            _log_unmapped(
-                connection, variable, f"SELECT snr FROM {events.alias}", mapping
-            )
+            mapping = _current_fnr_mapping(NudbData("snrkat").alias)
             connection.execute(f"""
                 CREATE OR REPLACE VIEW {alias} AS
                 SELECT utd_hendelse_id, person.fnr,

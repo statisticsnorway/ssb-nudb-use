@@ -514,7 +514,14 @@ def test_microdata_source_priority(
         "vg_foerste_fullfoert_dato",
         "utd_hendelse_id_utd_hoeyeste",
     } <= set(available)
-    for name in ("nudb_dataset_id", "snr", "pers_kjoenn", "utd_hendelse_id"):
+    for name in (
+        "nudb_dataset_id",
+        "snr",
+        "pers_kjoenn",
+        "utd_hendelse_id",
+        "mor_fnr",
+        "far_fnr",
+    ):
         assert name not in available
         with pytest.raises(ValueError, match="Unrecognized"):
             MicroData(name)
@@ -674,10 +681,13 @@ def test_microdata_missing_measures(
         settings.variables.vg_ervgo_registrering, "derived_from", ["utd_erutland"]
     )
     monkeypatch.setattr(derive, "vg_ervgo_registrering", downstream)
-    assert MicroData("utd_erutland").sql().order("utd_hendelse_id").fetchall() == [
+    intermediate_data = MicroData("utd_erutland")
+    assert intermediate_data.sql().order("utd_hendelse_id").fetchall() == [
         (3, False, "", ""),
         (4, True, "", ""),
     ]
+    selected = intermediate_data.where("utd_hendelse_id < 4").select("utd_hendelse_id")
+    assert selected.df()["utd_hendelse_id"].tolist() == [3]
     assert MicroData("vg_ervgo_registrering").sql().order(
         "utd_hendelse_id"
     ).fetchall() == [
@@ -686,6 +696,24 @@ def test_microdata_missing_measures(
         (3, False, "", ""),
         (4, False, "", ""),
     ]
+    assert not any(
+        name.endswith("_unfiltered")
+        for (name,) in database.get_connection().execute("SHOW TABLES").fetchall()
+    )
+
+
+def test_microdata_rejects_person_measure_as_event_input(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i, name in enumerate(("igang", "avslutta", "eksamen")):
+        _input(database, name, pd.DataFrame({"utd_hendelse_id": [i]}))
+    monkeypatch.setattr(
+        settings.variables.vg_ervgo_registrering,
+        "derived_from",
+        ["vg_foerste_registrert_dato"],
+    )
+    with pytest.raises(ValueError, match="person-level 'vg_foerste_registrert_dato'"):
+        MicroData("vg_ervgo_registrering")
 
 
 @pytest.mark.parametrize("conflict", [False, True])
@@ -742,58 +770,6 @@ def test_microdata_fixed_person_derive(
     ]
 
 
-def test_microdata_education_warnings(
-    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    warnings: list[str] = []
-    infos: list[str] = []
-    monkeypatch.setattr(
-        "nudb_use.datasets.microdata_variables.quality.logger",
-        SimpleNamespace(warning=warnings.append, info=infos.append),
-    )
-    _input(
-        database,
-        "snrkat",
-        pd.DataFrame(
-            {
-                "snr": ["a", "a", "b", "c", "c"],
-                "fnr_naa": ["111", "111", "111", "222", "333"],
-            }
-        ),
-    )
-    database._dataset_paths[NudbData("snrkat").alias] = [Path("snrkat_test.parquet")]
-    _input(
-        database,
-        "utd_hoeyeste",
-        pd.DataFrame(
-            {
-                "snr": ["a", "a", "a", "a", "b", "c", "d", "d"],
-                "utd_hoeyeste_aar": [
-                    "2018",
-                    "2018",
-                    "2019",
-                    "2019",
-                    None,
-                    "bad",
-                    "2020",
-                    "2021",
-                ],
-                "utd_datakilde": ["01"] * 4 + ["03", "02", "01", "01"],
-                "utd_hendelse_id": range(8),
-            }
-        ),
-    )
-    result = MicroData("utd_hendelse_id_utd_hoeyeste").df()
-    assert len(result) == 7
-    assert any("duplicate years for 1 distinct SNR" in msg for msg in warnings)
-    assert any("2 rows" in msg and "02, 03" in msg for msg in warnings)
-    assert any("1 current FNR" in msg and "duplicates" in msg for msg in warnings)
-    assert any(
-        "snrkat_test.parquet" in msg and "reported to FREG" in msg for msg in warnings
-    )
-    assert any("excluded 1 distinct SNR" in msg for msg in infos)
-
-
 def test_microdata_education_periods(database: _NudbDatabase) -> None:
     _input(
         database, "snrkat", pd.DataFrame({"snr": ["a", "b"], "fnr_naa": ["111", "222"]})
@@ -833,7 +809,6 @@ def test_microdata_education_periods(database: _NudbDatabase) -> None:
         ("111", "A", start, stop),
         ("222", "B", "2019-10-01", ""),
     ]
-    assert MicroData("mor_fnr").sql().fetchall() == [("111", "222", ref, ref)]
     assert MicroData("utd_hoeyeste_mor_nus2000").sql().fetchall() == [
         ("111", "B", ref, ref)
     ]
