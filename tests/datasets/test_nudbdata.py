@@ -314,6 +314,12 @@ def test_microdata(
     tmp_path: Path,
     monkeypatch: Any,
 ) -> None:
+    # The synthetic sources must share a single event ID sequence.
+    igang, avslutta, eksamen = igang.copy(), avslutta.copy(), eksamen.copy()
+    start = 1
+    for frame in (igang, avslutta, eksamen):
+        frame["utd_hendelse_id"] = range(start, start + len(frame))
+        start += len(frame)
     patch_nudb_database(
         igang, avslutta, eksamen, freg_situttak, snrkat, slekt, tmp_path, monkeypatch
     )
