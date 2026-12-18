@@ -136,9 +136,10 @@ class _NudbDatabase:
         self._dataset_paths: dict[str, list[Path]] = {}
 
         for dataset_name in external_datasets.EXTERNAL_DATASETS:
-            self._dataset_generators[dataset_name] = getattr(
-                external_datasets, f"_generate_{dataset_name}_view"
-            )
+            if dataset_name not in self._dataset_generators:
+                self._dataset_generators[dataset_name] = getattr(
+                    external_datasets, f"_generate_{dataset_name}_view"
+                )
 
         self._dataset_names = list(self._dataset_generators.keys())
         self._parquet_overrides: set[str] = set()
