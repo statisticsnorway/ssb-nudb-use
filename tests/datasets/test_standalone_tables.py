@@ -2,7 +2,6 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-import pytest
 
 import nudb_use
 from nudb_use.datasets import NudbData
