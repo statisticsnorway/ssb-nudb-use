@@ -1,6 +1,6 @@
 import datetime
 from collections.abc import Iterable
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 import duckdb as db
@@ -9,6 +9,8 @@ from nudb_config import settings
 
 from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
 from nudb_use.nudb_logger import logger
+from nudb_use.paths.latest import _configured_dataset_globs
+from nudb_use.paths.latest import _required_dataset_files
 from nudb_use.paths.path_date import _filter_paths_by_date
 from nudb_use.paths.path_parse import get_periods_from_path
 from nudb_use.variables.checks import pyarrow_columns_from_metadata
@@ -24,10 +26,13 @@ WANT_COLS_LATEST = (
 
 
 def _bof_latest_orgnr_placement_ctes_sql(
-    relevant_orgnr_cte: str | None = None, alias: str = ""
+    relevant_orgnr_cte: str | None = None,
+    alias: str = "",
+    paths: list[Path] | None = None,
 ) -> str | None:
     """Return CTE SQL for latest BOF placement of each orgnr."""
-    paths = _get_all_bof_situttak_october_paths()
+    if paths is None:
+        paths = _get_all_bof_situttak_october_paths()
     union_parts: list[str] = []
     for path in paths:
         path_str = str(path).replace("'", "''")
@@ -119,8 +124,9 @@ def _generate_bof_eierforhold_view(
     connection: db.DuckDBPyConnection,
 ) -> None:
 
-    paths_pre2014 = _get_all_bof_situttak_october_paths(("org_nr", "sektor"))
-    paths_post2014 = _get_all_bof_situttak_october_paths(WANT_COLS_LATEST)
+    monthly = _bof_monthly_paths()
+    paths_pre2014 = _select_bof_snapshots(monthly, ("org_nr", "sektor"))
+    paths_post2014 = _select_bof_snapshots(monthly, WANT_COLS_LATEST)
     paths_pre2014 = [
         p for p in paths_pre2014 if p not in paths_post2014
     ]  # Keep only data with fewer columns if we have to
@@ -135,7 +141,7 @@ def _generate_bof_eierforhold_view(
         union_parts.append(f"""
             SELECT
                 org_nr as orgnr_foretak,
-                NULL as orgnrbed,
+                NULL::VARCHAR as orgnrbed,
                 NULL as org_form,
                 NULL as sektor_2014,
                 NULL as undersektor_2014,
@@ -164,21 +170,9 @@ def _generate_bof_eierforhold_view(
             """)
 
     if not union_parts:
-        logger.warning(
-            "Found no BOF files with the columns needed to build bof_eierforhold. Creating an empty view."
+        raise ValueError(
+            "No bof_situttak files have the columns needed to derive bof_eierforhold."
         )
-        _create_empty_view(
-            alias,
-            connection,
-            {
-                "orgnr_foretak": "VARCHAR",
-                "orgnrbed": "VARCHAR",
-                "bof_period_date": "DATE",
-                "bof_eierforhold": "VARCHAR",
-                "nudb_dataset_id": "VARCHAR",
-            },
-        )
-        return
 
     union_sql = UNION_ALL.join(union_parts)
 
@@ -213,8 +207,8 @@ def _generate_bof_eierforhold_view(
 
                 -- Andre omkodinger basert på klassifikasjon 39 i klass
                 WHEN SUBSTR(sektor_2014,1,1) in ('2', '8') THEN '3' -- Privat
-                WHEN SUBSTR(sektor_2014,2,1) in ('11', '61') THEN '1'  -- Statlig
-                WHEN SUBSTR(sektor_2014,2,1) in ('15', '65') THEN '4'  -- Kommune
+                WHEN SUBSTR(sektor_2014,1,2) in ('11', '61') THEN '1'  -- Statlig
+                WHEN SUBSTR(sektor_2014,1,2) in ('15', '65') THEN '4'  -- Kommune
 
                 -- gammel koding på kun sektor (før 2014-variablene fantes)
                 WHEN sektor == '510' THEN '5'  -- Fylkeskommune
@@ -301,9 +295,9 @@ def _generate_bof_unique_orgnr_foretak_view(
 
 
 def _bof_connection_lookup_sql_parts(alias: str) -> tuple[str, str] | None:
-    paths = _get_all_bof_situttak_october_paths(want_cols=("org_nr", "orgnrbed"))
+    paths = _get_all_bof_situttak_october_paths()
     latest_placement_ctes_sql = _bof_latest_orgnr_placement_ctes_sql(
-        relevant_orgnr_cte="relevant_orgnr", alias=alias
+        relevant_orgnr_cte="relevant_orgnr", alias=alias, paths=paths
     )
     union_parts: list[str] = []
     for path in paths:
@@ -684,69 +678,62 @@ def _first_date_from_path_period(path_with_date: str | Path) -> datetime.date:
     raise TypeError(f"Couldn't get expected periods out from path {path_with_date}")
 
 
-@lru_cache
-def _get_all_bof_situttak_october_paths(
-    want_cols: tuple[str, ...] | None = None,
+@cache
+def _bof_columns(path: Path) -> frozenset[str]:
+    # Versioned snapshots have immutable schemas. Eligibility depends on current options.
+    return frozenset(pyarrow_columns_from_metadata(path))
+
+
+def _bof_monthly_paths() -> list[Path]:
+    globs = _configured_dataset_globs(settings.datasets.bof_situttak)
+    files = _required_dataset_files("bof_situttak", globs)
+    # Apply cutoffs first so a historical run can still use an older version.
+    # Rank versions before checking columns so a schema change cannot silently
+    # bring a superseded version of the same snapshot back into the catalogue.
+    eligible = _filter_paths_by_date(files)
+    if not eligible:
+        raise FileNotFoundError(
+            f"No bof_situttak files matched the path date limits under {globs[0][0]}."
+        )
+    monthly = sorted(
+        get_latest_fileversions(eligible), key=_first_date_from_path_period
+    )
+    if not monthly:
+        raise FileNotFoundError("No versioned bof_situttak snapshots found.")
+
+    latest = monthly[-1]
+    if not _bof_columns(latest).issuperset(WANT_COLS_LATEST):
+        logger.warning(
+            f"Latest eligible BOF snapshot {latest} lacks expected columns {WANT_COLS_LATEST}."
+        )
+
+    if (
+        settings.options.paths_max_period_date is None
+        and settings.options.paths_max_creation_date is None
+        and _first_date_from_path_period(latest).year < datetime.datetime.now().year - 1
+    ):
+        logger.warning(f"Latest BOF snapshot {latest} is older than last year.")
+    return monthly
+
+
+def _get_all_bof_situttak_october_paths() -> list[Path]:
+    return _select_bof_snapshots(_bof_monthly_paths(), ("org_nr", "orgnrbed"))
+
+
+def _select_bof_snapshots(
+    monthly: list[Path], want_cols: tuple[str, ...]
 ) -> list[Path]:
-    shared_folder = Path(
-        settings.paths.daplalab_mounted.get("shared_root_external", "/buckets/shared")
-    )
-    with_bucket = (
-        shared_folder
-        / settings.datasets.bof_situttak.team
-        / settings.datasets.bof_situttak.bucket
-    )
-
-    glob_pattern = settings.datasets.bof_situttak.path_glob
-    all_bof_monthly = sorted(
-        _filter_paths_by_date(list(with_bucket.glob(glob_pattern)))
-    )
-    if not all_bof_monthly:
+    compatible = [path for path in monthly if _bof_columns(path).issuperset(want_cols)]
+    if not compatible:
         logger.warning(
-            f"Found no eligible BOF files for glob '{glob_pattern}' under {with_bucket}."
+            f"Found BOF files on disk, but none with the expected columns {want_cols}."
         )
         return []
 
-    want_cols_list = ("org_nr", "orgnrbed") if want_cols is None else want_cols
-    all_bof_monthly_has_want_cols = [
-        p
-        for p in all_bof_monthly
-        if all(c in pyarrow_columns_from_metadata(p) for c in want_cols_list)
+    # Include the endpoints for each schema even when they fall outside October.
+    return [
+        path
+        for path in compatible
+        if path in (compatible[0], compatible[-1])
+        or _first_date_from_path_period(path).month == 10
     ]
-    if not all_bof_monthly_has_want_cols:
-        logger.warning(
-            f"Found BOF files on disk, but none with the expected columns {want_cols_list}."
-        )
-        return []
-
-    # If the wanted columns are missing from the last file... We raise a warning as the file might have changed away from our expectations
-    last_file_columns = pyarrow_columns_from_metadata(all_bof_monthly[-1])
-    if not all(c in last_file_columns for c in WANT_COLS_LATEST):
-        logger.warning(
-            f"The last bof situttak does not have the columns we expect: {WANT_COLS_LATEST} - this means the nudb_use package needs fixing most likely. {all_bof_monthly[-1]}"
-        )
-
-    # If the last file's date is too far from the current year, we should be worried that they have stopped producing the files there
-    last_year = datetime.datetime.now().year - 1
-    last_file_year = _first_date_from_path_period(all_bof_monthly[-1]).year
-    if last_year > last_file_year:
-        logger.warning(
-            f"The last bof situttak is from the year {last_file_year} - we expect this to be the same or later than last current year: {last_year}, path: {all_bof_monthly[-1]}"
-        )
-
-    picked_bof = [
-        p
-        for p in all_bof_monthly_has_want_cols
-        if _first_date_from_path_period(p).month == 10
-    ]
-
-    # Add the first and last file if not already picked
-    for i in [0, -1]:
-        if all_bof_monthly_has_want_cols[i] not in picked_bof:
-            picked_bof.append(all_bof_monthly_has_want_cols[i])
-
-    picked_bof = sorted(get_latest_fileversions(picked_bof))
-    logger.info(
-        f"Picked {picked_bof[0].stem} as first bof-file, and {picked_bof[-1].stem} as the last."
-    )
-    return picked_bof

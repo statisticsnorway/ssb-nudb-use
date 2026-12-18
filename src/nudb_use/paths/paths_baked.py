@@ -83,7 +83,7 @@ def _get_latest_path_baked_data(name: str, *, use_v0: bool) -> Path:
     dated = _filter_paths_by_date(eligible)
     if not dated:
         searched = ", ".join(str(root / pattern) for root, pattern in globs)
-        reason = ""
+        reason = " Check access to the bucket and make sure it is mounted."
         if eligible:
             reason = " No candidate met the path date limits."
         elif matches:

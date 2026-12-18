@@ -5,6 +5,7 @@ from nudb_config import settings
 
 from nudb_use.datasets import NudbData
 from nudb_use.nudb_logger import logger
+from nudb_use.variables.derive.all_data_helpers import _warn_if_empty_left
 
 from .derive_decorator import wrap_derive
 
@@ -55,6 +56,7 @@ def _apply_pers320_mapping(
             .df()
         )
 
+    _warn_if_empty_left(name360, left)
     original_index = left.index
     merged = left.merge(right, how="left", on=join_keys, validate="m:1")
     if len(merged) != len(original_index):

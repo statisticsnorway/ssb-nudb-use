@@ -235,15 +235,13 @@ def wrap_derive(
 
                 else:
                     exists = name in df.columns
-                    if exists:
-                        oldvals = df[name]
+                    oldvals = df[name] if exists else None
+                    fill_pct0 = None
+                    if oldvals is not None and len(oldvals):
                         fill_pct0 = get_filling_pct(oldvals)
                         logger.info(
                             f"Filling degree before deriving variable: {get_pct_string(fill_pct0)}"
                         )
-                    else:
-                        oldvals = None
-                        fill_pct0 = None
 
                     logger.debug(
                         "All `derived_from` variables are available, running basefunc"
@@ -279,7 +277,7 @@ def wrap_derive(
                         else:
                             newvals = newvals_filled
 
-                    if should_write:
+                    if should_write and len(newvals):
                         fill_pct1 = get_filling_pct(newvals)
                         logger.info(
                             f"Filling degree after deriving variable: {get_pct_string(fill_pct1)}"
@@ -289,6 +287,7 @@ def wrap_derive(
                                 f"Filling degree for {name} went down by {get_pct_string(fill_pct0 - fill_pct1)} after deriving it againg"
                             )
 
+                    if should_write:
                         df[name] = newvals
                         out_df = df
 

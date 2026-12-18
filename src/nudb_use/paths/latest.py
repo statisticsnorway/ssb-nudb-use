@@ -105,6 +105,18 @@ def _glob_configured_files(globs: list[tuple[Path, str]]) -> list[Path]:
     ]
 
 
+def _required_dataset_files(name: str, globs: list[tuple[Path, str]]) -> list[Path]:
+    files = _glob_configured_files(globs)
+    if not files:
+        searched = ", ".join(str(root / pattern) for root, pattern in globs)
+        raise FileNotFoundError(
+            f"No files found for {name}. Searched {searched or '(no configured path glob)'}. "
+            "Check the dataset configuration and make sure you have access to "
+            "the shared bucket and have mounted it locally."
+        )
+    return files
+
+
 def _get_available_files(filename: str = "", filetype: str = "parquet") -> list[Path]:
     global POSSIBLE_PATHS
     datameta = settings.datasets.get(filename)
@@ -150,12 +162,7 @@ def _get_available_files(filename: str = "", filetype: str = "parquet") -> list[
         and datameta.team != settings.dapla_team
     ):
         # Fall back to the configured glob for external datasets.
-        files = _glob_configured_files(_configured_dataset_globs(datameta))
-        if not files:
-            msg = f"Either you need to get access to and mount locally the bucket {datameta.bucket} from the team {datameta.team}.\n"
-            msg += f"Or the config is missing an important value for the dataset `{filename}`, the team name: `{datameta.team}`,"
-            msg += f"the bucket name: `{datameta.bucket}` or full path glob: `/buckets/shared/{datameta.team}/{datameta.bucket}/{datameta.path_glob}`"
-            raise FileNotFoundError(msg)
+        files = _required_dataset_files(filename, _configured_dataset_globs(datameta))
 
     return _filter_paths_by_date(files)
 
@@ -225,7 +232,7 @@ def latest_shared_path(dataset_name: str = "") -> tuple[str, Path]:
         tuple[str, Path]: The dataset key and its latest path.
 
     Raises:
-        KeyError: If we cant find any files, we cant pick the latest one...
+        FileNotFoundError: If no shared file is available within the configured date limits.
     """
     paths = latest_shared_paths(dataset_name)
     if isinstance(paths, Path):
@@ -233,8 +240,8 @@ def latest_shared_path(dataset_name: str = "") -> tuple[str, Path]:
 
     paths_dict: dict[str, Path] = paths
     if not paths_dict:
-        raise KeyError(
-            f"Can't pick the latest shared path for {dataset_name}. "
+        raise FileNotFoundError(
+            f"No eligible shared file found for {dataset_name or 'any dataset'}. "
             "Check file access, bucket mounts, and any configured path date limits."
         )
     last_key = max(paths_dict.keys())
