@@ -52,11 +52,13 @@ from nudb_use.datasets.utd_forloep import _generate_utd_forloep_view
 from nudb_use.datasets.utd_hoeyeste import _generate_utd_hoeyeste_last_view
 from nudb_use.datasets.utd_hoeyeste import _generate_utd_hoeyeste_view
 
-from nudb_use.datasets.gr_nasjprov import _generate_gr_nasjprov_view
-from nudb_use.datasets.gr_karakterer import _generate_gr_karakterer_view
-from nudb_use.datasets.vg_karakterer import _generate_vg_karakterer_view
-from nudb_use.datasets.vg_vitnemaal import _generate_vg_vitnemaal_view
-from nudb_use.datasets.vg_vitnemaal_karakterer import _generate_vg_vitnemaal_karakterer_view
+from nudb_use.datasets.standalone_tables import (
+    _generate_gr_karakterer_view,
+    _generate_gr_nasjprov_view,
+    _generate_vg_karakterer_view,
+    _generate_vg_vitnemaal_view,
+    _generate_vg_vitnemaal_karakterer_view
+)
 
 from nudb_use.metadata.nudb_config.map_get_dtypes import DTYPE_MAPPINGS
 from nudb_use.metadata.nudb_config.map_get_dtypes import STRING_DTYPE_NAME

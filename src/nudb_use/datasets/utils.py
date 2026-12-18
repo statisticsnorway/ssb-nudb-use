@@ -1,4 +1,6 @@
+from _typeshed import Viewable
 from pathlib import Path
+from re import ASCII
 
 import duckdb as db
 
@@ -52,3 +54,29 @@ def _nudb_data_select_all(
         select += f",\n'{dataset}' AS nudb_dataset_id"
 
     return select
+
+
+def _generate_generic_view(
+    dataset_name: str,
+    alias: str,
+    connection: db.DuckDBPyConnection,
+    ) -> None:
+    """Generate a standard DuckDB view for a parquet-backed dataset"""
+    from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
+    from nudb_use.paths.latest import latest_shared_path
+
+    last_key, last_path = latest_shared_path(dataset_name)
+    if not alias:
+        alias = _default_alias_from_name(last_key)
+
+    query = f"""
+    CREATE VIEW
+        {alias} AS
+    SELECT
+        {_nudb_data_select_all(last_path, connection, dataset_name)}
+    FROM
+        {_nudb_read_parquet(last_path, alias)}
+    """
+
+    connection.sql(query)
+    
