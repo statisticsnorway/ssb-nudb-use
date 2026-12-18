@@ -1,6 +1,4 @@
-from _typeshed import Viewable
 from pathlib import Path
-from re import ASCII
 
 import duckdb as db
 
@@ -60,8 +58,8 @@ def _generate_generic_view(
     dataset_name: str,
     alias: str,
     connection: db.DuckDBPyConnection,
-    ) -> None:
-    """Generate a standard DuckDB view for a parquet-backed dataset"""
+) -> None:
+    """Generate a standard DuckDB view for a parquet-backed dataset."""
     from nudb_use.datasets.nudb_read_parquet import _nudb_read_parquet
     from nudb_use.paths.latest import latest_shared_path
 
@@ -79,4 +77,3 @@ def _generate_generic_view(
     """
 
     connection.sql(query)
-    

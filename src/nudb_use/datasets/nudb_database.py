@@ -45,21 +45,17 @@ from nudb_use.datasets.person import _generate_slekt_snr_view
 from nudb_use.datasets.person import _generate_snr2alder16_view
 from nudb_use.datasets.person import _generate_utd_person_view
 from nudb_use.datasets.snrkat import _generate_snrkat_fnr2snr_view
+from nudb_use.datasets.standalone_tables import _generate_gr_karakterer_view
+from nudb_use.datasets.standalone_tables import _generate_gr_nasjprov_view
+from nudb_use.datasets.standalone_tables import _generate_vg_karakterer_view
+from nudb_use.datasets.standalone_tables import _generate_vg_vitnemaal_karakterer_view
+from nudb_use.datasets.standalone_tables import _generate_vg_vitnemaal_view
 from nudb_use.datasets.utd_foreldres_utdnivaa import (
     _generate_utd_foreldres_utdnivaa_view,
 )
 from nudb_use.datasets.utd_forloep import _generate_utd_forloep_view
 from nudb_use.datasets.utd_hoeyeste import _generate_utd_hoeyeste_last_view
 from nudb_use.datasets.utd_hoeyeste import _generate_utd_hoeyeste_view
-
-from nudb_use.datasets.standalone_tables import (
-    _generate_gr_karakterer_view,
-    _generate_gr_nasjprov_view,
-    _generate_vg_karakterer_view,
-    _generate_vg_vitnemaal_view,
-    _generate_vg_vitnemaal_karakterer_view
-)
-
 from nudb_use.metadata.nudb_config.map_get_dtypes import DTYPE_MAPPINGS
 from nudb_use.metadata.nudb_config.map_get_dtypes import STRING_DTYPE_NAME
 from nudb_use.nudb_logger import logger
