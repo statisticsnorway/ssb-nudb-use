@@ -45,6 +45,11 @@ from nudb_use.datasets.person import _generate_slekt_snr_view
 from nudb_use.datasets.person import _generate_snr2alder16_view
 from nudb_use.datasets.person import _generate_utd_person_view
 from nudb_use.datasets.snrkat import _generate_snrkat_fnr2snr_view
+from nudb_use.datasets.standalone_tables import _generate_gr_karakterer_view
+from nudb_use.datasets.standalone_tables import _generate_gr_nasjprov_view
+from nudb_use.datasets.standalone_tables import _generate_vg_karakterer_view
+from nudb_use.datasets.standalone_tables import _generate_vg_vitnemaal_karakterer_view
+from nudb_use.datasets.standalone_tables import _generate_vg_vitnemaal_view
 from nudb_use.datasets.utd_foreldres_utdnivaa import (
     _generate_utd_foreldres_utdnivaa_view,
 )
@@ -94,6 +99,11 @@ class _NudbDatabase:
             "bokommune_16aar_snr": _generate_bokommune_16aar_snr,
             "bu_igang": _generate_bu_igang_table,
             "utd_forloep": _generate_utd_forloep_view,
+            "gr_nasjprov": _generate_gr_nasjprov_view,
+            "gr_karakterer": _generate_gr_karakterer_view,
+            "vg_karakterer": _generate_vg_karakterer_view,
+            "vg_vitnemaal": _generate_vg_vitnemaal_view,
+            "vg_vitnemaal_karakterer": _generate_vg_vitnemaal_karakterer_view,
             # Old NUDB
             "f_utd_kurs": _generate_f_utd_kurs_view,
             "f_utd_person": _generate_f_utd_person_view,
@@ -126,9 +136,10 @@ class _NudbDatabase:
         self._dataset_paths: dict[str, list[Path]] = {}
 
         for dataset_name in external_datasets.EXTERNAL_DATASETS:
-            self._dataset_generators[dataset_name] = getattr(
-                external_datasets, f"_generate_{dataset_name}_view"
-            )
+            if dataset_name not in self._dataset_generators:
+                self._dataset_generators[dataset_name] = getattr(
+                    external_datasets, f"_generate_{dataset_name}_view"
+                )
 
         self._dataset_names = list(self._dataset_generators.keys())
         self._parquet_overrides: set[str] = set()
