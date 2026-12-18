@@ -170,10 +170,14 @@ def test_slekt_snr_from_parquet_without_physical_provenance(
     slekt_path = tmp_path / "slekt.parquet"
     snrkat_path = tmp_path / "snrkat.parquet"
     pd.DataFrame(
-        {"fnr": ["child"], "far_fnr": ["father"], "mor_fnr": ["mother"]}
+        {
+            "fnr": ["child", "child"],
+            "far_fnr": ["other", "father"],
+            "mor_fnr": [None, "mother"],
+        }
     ).to_parquet(slekt_path, index=False)
     pd.DataFrame(
-        {"fnr": ["child", "father", "mother"], "snr": ["1", "2", "3"]}
+        {"fnr": ["child", "father", "mother", "other"], "snr": ["1", "2", "3", "4"]}
     ).to_parquet(snrkat_path, index=False)
 
     NudbData.from_parquet(slekt_path, name="slekt", force=True)
@@ -310,6 +314,12 @@ def test_microdata(
     tmp_path: Path,
     monkeypatch: Any,
 ) -> None:
+    # The synthetic sources must share a single event ID sequence.
+    igang, avslutta, eksamen = igang.copy(), avslutta.copy(), eksamen.copy()
+    start = 1
+    for frame in (igang, avslutta, eksamen):
+        frame["utd_hendelse_id"] = range(start, start + len(frame))
+        start += len(frame)
     patch_nudb_database(
         igang, avslutta, eksamen, freg_situttak, snrkat, slekt, tmp_path, monkeypatch
     )

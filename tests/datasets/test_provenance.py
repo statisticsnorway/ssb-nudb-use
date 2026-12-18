@@ -1,3 +1,4 @@
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ from nudb_use.datasets import NudbData
 from nudb_use.datasets import bof
 from nudb_use.datasets import nudb_database as database_module
 from nudb_use.datasets.microdata import MicroData
+from nudb_use.datasets.microdata import show_available_microdata_variables
 from nudb_use.datasets.nudb_database import _NudbDatabase
 from nudb_use.paths import latest
 from nudb_use.variables import derive
@@ -487,7 +489,7 @@ def test_microdata_rejects_a_source_with_null_event_ids(
         MicroData("utd_record_type")
 
 
-def test_microdata_provenance_is_an_unmodified_event_variable(
+def test_microdata_source_priority(
     database: _NudbDatabase,
 ) -> None:
     for event_id, name in enumerate(("igang", "avslutta", "eksamen"), start=1):
@@ -498,6 +500,7 @@ def test_microdata_provenance_is_an_unmodified_event_variable(
                 {
                     "utd_hendelse_id": [event_id],
                     "nudb_dataset_id": [f"original_{name}"],
+                    "utd_studieland": ["000"],
                     "utd_skoleaar_start": ["2010"],
                     "utd_aktivitet_slutt": pd.to_datetime(["2010-06-01"]),
                     "uh_eksamen_dato": pd.to_datetime(["2010-06-01"]),
@@ -505,14 +508,310 @@ def test_microdata_provenance_is_an_unmodified_event_variable(
                 }
             ),
         )
-    result = MicroData("nudb_dataset_id").df().sort_values("utd_hendelse_id")
-    assert result["nudb_dataset_id"].tolist() == [
-        "original_igang",
-        "original_avslutta",
-        "original_eksamen",
+    available = show_available_microdata_variables()
+    assert {
+        "utd_erutland",
+        "vg_foerste_fullfoert_dato",
+        "utd_hendelse_id_utd_hoeyeste",
+    } <= set(available)
+    for name in (
+        "nudb_dataset_id",
+        "snr",
+        "pers_kjoenn",
+        "utd_hendelse_id",
+        "mor_fnr",
+        "far_fnr",
+    ):
+        assert name not in available
+        with pytest.raises(ValueError, match="Unrecognized"):
+            MicroData(name)
+    records = MicroData("utd_record_type").df()
+    assert "nudb_dataset_id" not in records.columns
+    assert records["utd_hendelse_dato_start"].tolist() == [""] * 3
+    assert records["utd_hendelse_dato_slutt"].tolist() == [""] * 3
+    # This column also exists on BU. Event data must take precedence.
+    events = MicroData("utd_studieland").df().sort_values("utd_hendelse_id")
+    assert events["utd_hendelse_id"].tolist() == [1, 2, 3]
+    assert events["utd_hendelse_dato_start"].tolist() == [
+        "2010-08-01",
+        "2010-06-01",
+        "2010-06-01",
     ]
-    assert result["utd_hendelse_id"].tolist() == [1, 2, 3]
-    assert "nudb_dataset_id" not in MicroData("snr").df().columns
+    assert events["utd_hendelse_dato_slutt"].tolist() == [""] * 3
+
+
+def test_microdata_fnr_matches_person_identifiers(database: _NudbDatabase) -> None:
+    _input(
+        database,
+        "snrkat",
+        pd.DataFrame({"snr": ["a", "a", "b"], "fnr_naa": ["001", "001", None]}),
+    )
+    for i, source in enumerate(("igang", "avslutta", "eksamen")):
+        _input(
+            database,
+            source,
+            pd.DataFrame(
+                {
+                    "utd_hendelse_id": [i, i + 3, i + 6],
+                    "snr": ["a", "b", "unmapped"],
+                    "fnr": ["old" if i == 0 else None, "002", "003"],
+                    "utd_skoleaar_start": ["2020"] * 3,
+                    "utd_aktivitet_slutt": pd.to_datetime(["2021-06-01"] * 3),
+                    "uh_eksamen_dato": pd.NaT,
+                }
+            ),
+        )
+    assert MicroData("fnr").sql().order("utd_hendelse_id").fetchall() == [
+        (0, "001", "2020-08-01", ""),
+        (1, "001", "2021-06-01", ""),
+        (2, "001", "", ""),
+    ]
+
+
+@pytest.mark.parametrize("with_orgnrbed", [True, False])
+def test_microdata_bof_optional_orgnrbed(
+    database: _NudbDatabase, with_orgnrbed: bool
+) -> None:
+    _input(
+        database,
+        "_bof_eierforhold",
+        pd.DataFrame(
+            {
+                "orgnr_foretak": ["111111111", "222222222"],
+                "orgnrbed": ["333333333", "444444444"],
+                "bof_eierforhold": ["1", "4"],
+            }
+        ),
+    )
+    for name in ("avslutta", "eksamen"):
+        _input(database, name, pd.DataFrame({"utd_hendelse_id": [99]}))
+    events = pd.DataFrame(
+        {
+            "utd_hendelse_id": [1, 2, 3],
+            "utd_skoleaar_start": ["2020"] * 3,
+            "orgnr_foretak": ["111111111", "999999999", None],
+        }
+    )
+    if with_orgnrbed:
+        events["orgnrbed"] = "444444444"
+    _input(database, "igang", events)
+
+    expected = [(1, "1", "2020-08-01", "")]
+    if with_orgnrbed:
+        expected.extend([(2, "4", "2020-08-01", ""), (3, "4", "2020-08-01", "")])
+    result = MicroData("bof_eierforhold").sql().order("utd_hendelse_id")
+    assert result.fetchall() == expected
+
+    # User files may supply orgnrbed, but only orgnr_foretak is required.
+    columns = ["orgnr_foretak", "orgnrbed"] if with_orgnrbed else ["orgnr_foretak"]
+    supplied = pd.read_parquet(BytesIO(events[columns].to_parquet(index=False)))
+    direct = derive.bof_eierforhold(supplied.copy())
+    batch = derive.derive_variables(supplied.copy(), ["bof_eierforhold"])
+    expected_values = ["1", "4", "4"] if with_orgnrbed else ["1"]
+    assert direct["bof_eierforhold"].dropna().tolist() == expected_values
+    assert batch["bof_eierforhold"].dropna().tolist() == expected_values
+
+
+def test_microdata_rejects_duplicate_derived_events(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i, name in enumerate(("igang", "avslutta", "eksamen")):
+        _input(
+            database,
+            name,
+            pd.DataFrame(
+                {
+                    "utd_hendelse_id": [i],
+                    "utd_skolekom": ["0301"],
+                    "utd_skoleaar_start": ["2020"],
+                    "utd_aktivitet_slutt": pd.NaT,
+                    "uh_eksamen_dato": pd.NaT,
+                }
+            ),
+        )
+
+    def duplicate(df: pd.DataFrame) -> pd.DataFrame:
+        return pd.concat([df, df]).assign(utd_erutland=False)
+
+    monkeypatch.setattr(derive, "utd_erutland", duplicate)
+    with pytest.raises(
+        ValueError, match=r"utd_hendelse_id is not unique.*utd_erutland"
+    ):
+        MicroData("utd_erutland")
+
+
+def test_microdata_missing_measures(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("igang", "avslutta"):
+        _input(database, name, pd.DataFrame({"utd_hendelse_id": [99]}))
+
+    def exams(alias: str, connection: db.DuckDBPyConnection) -> None:
+        # Physical NaN would be converted to NULL by a pandas scan.
+        connection.execute(f"""
+            CREATE VIEW {alias} AS
+            SELECT *, NULL::DATE AS uh_eksamen_dato FROM (VALUES
+                (1, '', 'NaN'::DOUBLE), (2, 'NaN', NULL),
+                (3, '0301', 0.0), (4, '0025', 0.0)
+            ) t(utd_hendelse_id, utd_skolekom, uh_eksamen_studpoeng)
+        """)
+
+    database._dataset_generators["eksamen"] = exams
+    assert MicroData("uh_eksamen_studpoeng").df()["uh_eksamen_studpoeng"].tolist() == [
+        0,
+        0,
+    ]
+    assert sorted(MicroData("utd_skolekom").df()["utd_skolekom"]) == [
+        "",
+        "0025",
+        "0301",
+        "NaN",
+    ]
+
+    def intermediate(df: pd.DataFrame) -> pd.DataFrame:
+        return df.assign(
+            utd_erutland=df.utd_hendelse_id.map({3: False, 4: True}).astype("boolean")
+        )
+
+    def downstream(df: pd.DataFrame) -> pd.DataFrame:
+        return df.assign(vg_ervgo_registrering=df.utd_erutland.isna())
+
+    monkeypatch.setattr(derive, "utd_erutland", intermediate)
+    monkeypatch.setattr(
+        settings.variables.vg_ervgo_registrering, "derived_from", ["utd_erutland"]
+    )
+    monkeypatch.setattr(derive, "vg_ervgo_registrering", downstream)
+    intermediate_data = MicroData("utd_erutland")
+    assert intermediate_data.sql().order("utd_hendelse_id").fetchall() == [
+        (3, False, "", ""),
+        (4, True, "", ""),
+    ]
+    selected = intermediate_data.where("utd_hendelse_id < 4").select("utd_hendelse_id")
+    assert selected.df()["utd_hendelse_id"].tolist() == [3]
+    assert MicroData("vg_ervgo_registrering").sql().order(
+        "utd_hendelse_id"
+    ).fetchall() == [
+        (1, True, "", ""),
+        (2, True, "", ""),
+        (3, False, "", ""),
+        (4, False, "", ""),
+    ]
+    assert not any(
+        name.endswith("_unfiltered")
+        for (name,) in database.get_connection().execute("SHOW TABLES").fetchall()
+    )
+
+
+def test_microdata_rejects_person_measure_as_event_input(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i, name in enumerate(("igang", "avslutta", "eksamen")):
+        _input(database, name, pd.DataFrame({"utd_hendelse_id": [i]}))
+    monkeypatch.setattr(
+        settings.variables.vg_ervgo_registrering,
+        "derived_from",
+        ["vg_foerste_registrert_dato"],
+    )
+    with pytest.raises(ValueError, match="person-level 'vg_foerste_registrert_dato'"):
+        MicroData("vg_ervgo_registrering")
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_microdata_fixed_person_derive(
+    database: _NudbDatabase, monkeypatch: pytest.MonkeyPatch, conflict: bool
+) -> None:
+    monkeypatch.setattr(
+        "nudb_use.variables.derive.all_data_helpers.nudb_database", database
+    )
+    _input(
+        database,
+        "snrkat",
+        pd.DataFrame(
+            {
+                "snr": ["a", "a", "b", "c"],
+                "fnr_naa": ["001", "001", "001" if conflict else "002", "003"],
+            }
+        ),
+    )
+    for index, source in enumerate(("igang", "avslutta", "eksamen")):
+        _input(
+            database,
+            source,
+            pd.DataFrame(
+                {
+                    "utd_hendelse_id": [index * 4 + i for i in range(4)],
+                    "snr": ["a", "b", "c", "unmapped"],
+                    "nus2000": ["300000", "300000", "100000", "300000"],
+                    "utd_skoleaar_start": ["2020"] * 4,
+                    "utd_aktivitet_start": pd.to_datetime(
+                        ["2020-01-01", "2021-01-01", "2022-01-01", "2023-01-01"]
+                    ),
+                    "utd_aktivitet_slutt": pd.to_datetime(["2024-01-01"] * 4),
+                    "uh_eksamen_dato": pd.to_datetime(["2024-01-01"] * 4),
+                }
+            ),
+        )
+    name = "vg_foerste_registrert_dato"
+    if conflict:
+        with pytest.raises(ValueError, match="Conflicting values"):
+            MicroData(name)
+        return
+
+    result = MicroData(name).sql().order("fnr")
+    assert result.columns == [
+        "fnr",
+        name,
+        "utd_hendelse_dato_start",
+        "utd_hendelse_dato_slutt",
+    ]
+    assert result.fetchall() == [
+        ("001", pd.Timestamp("2020-01-01"), "", ""),
+        ("002", pd.Timestamp("2021-01-01"), "", ""),
+    ]
+
+
+def test_microdata_education_periods(database: _NudbDatabase) -> None:
+    _input(
+        database, "snrkat", pd.DataFrame({"snr": ["a", "b"], "fnr_naa": ["111", "222"]})
+    )
+    _input(
+        database,
+        "utd_hoeyeste",
+        pd.DataFrame(
+            {
+                "snr": ["a", "b", "a"],
+                "utd_hoeyeste_aar": ["2021", "2019", "2018"],
+                "utd_hendelse_id": [2, 3, 1],
+                "utd_hoeyeste_nus2000": [None, "B", "A"],
+            }
+        ),
+    )
+    _input(
+        database,
+        "utd_foreldres_utdnivaa",
+        pd.DataFrame(
+            {
+                "snr": ["a", "b"],
+                "mor_snr": ["b", None],
+                "utd_hoeyeste_mor_nus2000": ["B", None],
+            }
+        ),
+    )
+    start, stop, ref = "2018-10-01", "2021-09-30", "2021-10-01"
+    assert MicroData("utd_hendelse_id_utd_hoeyeste").sql().order(
+        "utd_hendelse_id_utd_hoeyeste"
+    ).fetchall() == [
+        ("111", 1, start, stop),
+        ("111", 2, ref, ""),
+        ("222", 3, "2019-10-01", ""),
+    ]
+    assert MicroData("utd_hoeyeste_nus2000").sql().order("fnr").fetchall() == [
+        ("111", "A", start, stop),
+        ("222", "B", "2019-10-01", ""),
+    ]
+    assert MicroData("utd_hoeyeste_mor_nus2000").sql().fetchall() == [
+        ("111", "B", ref, ref)
+    ]
 
 
 def test_bof_views_track_source_snapshots(

@@ -3,9 +3,13 @@ from collections.abc import Callable
 import duckdb as db
 from nudb_config import settings
 
+from nudb_use.datasets.microdata_variables.selection import _current_fnr_mapping
+from nudb_use.datasets.microdata_variables.selection import _event_variable_name
+from nudb_use.datasets.microdata_variables.selection import _microdata_dates
+from nudb_use.datasets.microdata_variables.selection import _nonmissing_measure
 from nudb_use.nudb_logger import logger
 
-EXCLUDE_VARS = ["utd_hendelse_id", "utd_aktivitet_slutt", "uh_eksamen_dato"]
+EXCLUDE_VARS = ["utd_hendelse_id"]
 
 # Get all first class variable. I.e., variables which aren't
 # derived, but are stored on the data
@@ -59,6 +63,19 @@ def _get_generator_first_class_variable(
 
         logger.info(f"Creating MicroData dataset for {variable}...")
 
+        if variable == "fnr":
+            # Event FNRs can be historical. Use the same FNR as person measures.
+            events = NudbData(_event_variable_name("snr"))
+            mapping = _current_fnr_mapping(NudbData("snrkat").alias)
+            connection.execute(f"""
+                CREATE OR REPLACE VIEW {alias} AS
+                SELECT utd_hendelse_id, person.fnr,
+                    utd_hendelse_dato_start, utd_hendelse_dato_slutt
+                FROM {events.alias}
+                JOIN {mapping} AS person USING (snr)
+            """)
+            return
+
         if variable not in _get_available_variables():
             msg = f"{variable} is not available in either IGANG, AVSLUTTA or EKSAMEN!"
             logger.error(msg)
@@ -72,36 +89,33 @@ def _get_generator_first_class_variable(
             SELECT
                 utd_hendelse_id,
                 {variable},
-                make_date(CAST(utd_skoleaar_start AS INTEGER), 8, 1) AS utd_hendelse_dato_start, /* The best we've got for IGANG */
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates("make_date(CAST(utd_skoleaar_start AS INTEGER), 8, 1)")} /* The best we've got for IGANG */
             FROM
                 {igang.alias}
             WHERE
-                {variable} IS NOT NULL
+                {_nonmissing_measure(variable)}
         """
 
         avslutta_query = f"""
             SELECT
                 utd_hendelse_id,
                 {variable},
-                utd_aktivitet_slutt AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates("utd_aktivitet_slutt")}
             FROM
                 {avslutta.alias}
             WHERE
-                {variable} IS NOT NULL
+                {_nonmissing_measure(variable)}
         """
 
         eksamen_query = f"""
             SELECT
                 utd_hendelse_id,
                 {variable},
-                uh_eksamen_dato AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates("uh_eksamen_dato")}
             FROM
                 {eksamen.alias}
             WHERE
-                {variable} IS NOT NULL
+                {_nonmissing_measure(variable)}
         """
 
         query_list = []
@@ -142,24 +156,21 @@ def _generate_microdata_variable_rectype_view(
                 {alias} AS
             SELECT
                 utd_hendelse_id, 'igang' AS utd_record_type,
-                NULL AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates()}
             FROM {igang.alias}
 
             UNION ALL BY NAME
 
             SELECT
                 utd_hendelse_id, 'avslutta' AS utd_record_type,
-                NULL AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates()}
             FROM {avslutta.alias}
 
             UNION ALL BY NAME
 
             SELECT
                 utd_hendelse_id, 'eksamen' AS utd_record_type,
-                NULL AS utd_hendelse_dato_start,
-                NULL AS utd_hendelse_dato_slutt
+                {_microdata_dates()}
             FROM {eksamen.alias}
         """
 
